@@ -1,7 +1,13 @@
 import Foundation
 
 public extension MachineAST {
-    var dictionaryRepresentation: [String: Any] {
+    /// Canonical template context used by template-based emitters.
+    var templateContext: [String: Any] {
+        templateContext(templateImportsOverride: nil)
+    }
+
+    /// Canonical template context with optional import overrides.
+    func templateContext(templateImportsOverride: [String]?) -> [String: Any] {
         let statePayload = states.enumerated().map { index, state in
             [
                 "name": state.name,
@@ -41,6 +47,10 @@ public extension MachineAST {
             ]
         }
 
+        let imports = templateImportsOverride
+            ?? emitterOptions?.templateImports
+            ?? self.imports
+
         return [
             "machineName": machineName,
             "contextType": contextType as Any,
@@ -50,6 +60,11 @@ public extension MachineAST {
             "initialState": states.first(where: { $0.kind == .initial })?.name as Any,
             "factory": factoryPayload as Any
         ]
+    }
+
+    /// Backward-compatible alias for template context payload.
+    var dictionaryRepresentation: [String: Any] {
+        templateContext
     }
 }
 

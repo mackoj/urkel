@@ -1,8 +1,8 @@
-# FolderWatch.urkel
 @imports
   import Foundation
   import Dependencies
 
+machine folderwatch<FolderWatchContext>
 @factory makeObserver(directory: URL, debounceMs: Int)
 
 @states
@@ -11,6 +11,5 @@
   final Stopped
 
 @transitions
-  # [Current]   -> [Trigger(Payload)]   -> [Next]
-  Idle         -> start                  -> Running
-  Running      -> stop                   -> Stopped
+  Idle -> start -> Running
+  Running -> stop -> Stopped
