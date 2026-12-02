@@ -1,5 +1,5 @@
-import Foundation
-import UrkelAST
+public import Foundation
+public import UrkelAST
 
 /// Thrown by `UrkelValidator.validateThrowing` when error-severity diagnostics exist.
 public struct UrkelValidationError: Error, LocalizedError, Sendable {
@@ -15,7 +15,7 @@ public struct UrkelValidationError: Error, LocalizedError, Sendable {
 // MARK: - Validator
 
 /// v2 semantic validator — operates on a `UrkelFile` and returns `[Diagnostic]`.
-public struct UrkelValidator {
+public struct UrkelValidator: Sendable {
 
     /// Validate a UrkelFile. Returns all diagnostics (empty = valid).
     public static func validate(_ file: UrkelFile) -> [Diagnostic] {
@@ -141,7 +141,9 @@ public struct UrkelValidator {
     }
 
     /// Throws if any error-severity diagnostics are present.
-    public static func validateThrowing(_ file: UrkelFile) throws {
+    ///
+    /// - Throws: `UrkelValidationError` for the first error-severity diagnostic (typed throws, SE-0413).
+    public static func validateThrowing(_ file: UrkelFile) throws(UrkelValidationError) {
         let errors = validate(file).filter { $0.severity == .error }
         if let first = errors.first {
             throw UrkelValidationError(first.message)

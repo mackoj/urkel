@@ -1,4 +1,4 @@
-import UrkelAST
+public import UrkelAST
 
 /// Mustache template context model for v2 `UrkelFile`.
 ///

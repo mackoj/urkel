@@ -1,6 +1,6 @@
-import Foundation
+public import Foundation
 import Parsing
-import UrkelAST
+public import UrkelAST
 
 /// Parse error produced by the Urkel parser.
 public struct UrkelParseError: Error, LocalizedError, Sendable, Equatable {
@@ -26,16 +26,23 @@ public struct UrkelParseError: Error, LocalizedError, Sendable, Equatable {
 
 /// The Urkel parser — produces a `UrkelFile` from `.urkel` source text.
 /// Uses swift-parsing composable parser-combinators throughout.
-public struct UrkelParser {
+///
+/// The parser holds no state, so one value can be shared across tasks.
+public struct UrkelParser: Sendable {
     public init() {}
 
     /// Parse `.urkel` source text into a `UrkelFile` AST.
-    public static func parse(_ source: String) throws -> UrkelFile {
+    ///
+    /// - Throws: `UrkelParseError`, with the line of the failure, and nothing else (typed throws, SE-0413), so a
+    ///   caller can `catch` it without a cast.
+    public static func parse(_ source: String) throws(UrkelParseError) -> UrkelFile {
         try UrkelParser().parse(source: source, machineNameFallback: nil)
     }
 
-    /// Instance parse method — for compatibility with generator.
-    public func parse(source: String, machineNameFallback: String? = nil) throws -> UrkelFile {
+    /// Parse `.urkel` source text, naming the machine `machineNameFallback` when the source has no `machine` line.
+    ///
+    /// - Throws: `UrkelParseError` only (typed throws, SE-0413).
+    public func parse(source: String, machineNameFallback: String? = nil) throws(UrkelParseError) -> UrkelFile {
         let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
         var input = normalized[...]
         do {

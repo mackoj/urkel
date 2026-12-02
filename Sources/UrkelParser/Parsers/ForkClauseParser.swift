@@ -3,6 +3,7 @@
 
 import Parsing
 import UrkelAST
+import Foundation
 
 /// Parses a fork clause: "=> MachineName.init" or "=> MachineName.init(param: src)".
 struct ForkClauseParser: Parser {

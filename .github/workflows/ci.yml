@@ -15,7 +15,8 @@ concurrency:
 jobs:
   macos:
     name: macOS
-    runs-on: macos-15
+    # Swift 6.2 tools (the package floor) need Xcode 26.
+    runs-on: macos-26
     timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
@@ -32,3 +33,17 @@ jobs:
         env:
           BENCHMARK_DISABLE_JEMALLOC: "true"
         run: swift build --package-path Benchmarks
+
+  linux-minimum:
+    name: Linux (Swift 6.2, the minimum toolchain)
+    runs-on: ubuntu-latest
+    container: swift:6.2
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Build
+        run: swift build --build-tests
+      - name: Test
+        run: swift test

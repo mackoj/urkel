@@ -5,6 +5,7 @@
 
 import Parsing
 import UrkelAST
+import Foundation
 
 /// Parses "## text\n" and returns a DocComment, or nil for a plain comment/blank.
 struct TriviaLine: Parser {

@@ -1,5 +1,5 @@
 import Foundation
-import UrkelAST
+public import UrkelAST
 
 public struct GraphNode: Sendable, Codable {
     public let id: String
@@ -159,7 +159,6 @@ public struct GraphJSON: Sendable, Codable {
         }
 
         // Non-final state IDs (for * wildcard expansion — finals never accept events)
-        let finalNames = Set(nodes.filter { $0.kind == "final" }.map(\.id))
         let nonFinalNames = nodes.filter { $0.kind != "final" }.map(\.id)
 
         var edges: [GraphEdge] = []
@@ -288,7 +287,6 @@ public struct GraphJSON: Sendable, Codable {
                         return GraphNode(id: c.name, label: c.name, kind: "state")
                     }
                 }
-                let regionFinalNames = Set(regionNodes.filter { $0.kind == "final" }.map(\.id))
                 let regionNonFinalNames = regionNodes.filter { $0.kind != "final" }.map(\.id)
                 var regionEdges: [GraphEdge] = []
                 for t in region.transitions {
@@ -347,7 +345,6 @@ public struct GraphJSON: Sendable, Codable {
                                  entryActions: entryMap["\(c.name).\(child.name)"] ?? entryMap[child.name] ?? [],
                                  exitActions:  exitMap["\(c.name).\(child.name)"] ?? exitMap[child.name] ?? [])
             }
-            let childFinalNames = Set(childNodes.filter { $0.kind == "final" }.map(\.id))
             let childNonFinalNames = childNodes.filter { $0.kind != "final" }.map(\.id)
             var innerEdges: [GraphEdge] = []
             for t in c.innerTransitions {

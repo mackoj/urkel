@@ -4,6 +4,7 @@
 
 import Parsing
 import UrkelAST
+import Foundation
 
 /// Parses an "@on" reactive transition statement.
 struct ReactiveStmtParser: Parser {
