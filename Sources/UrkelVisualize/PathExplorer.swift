@@ -1,5 +1,5 @@
 import Foundation
-import UrkelAST
+public import UrkelAST
 
 public struct MachineStep: Sendable, Codable {
     public let from: String
@@ -28,7 +28,7 @@ public struct MachinePath: Sendable, Codable {
 }
 
 /// Enumerates all paths from `init` to `final` states using BFS/DFS.
-public struct PathExplorer {
+public struct PathExplorer: Sendable {
     public init() {}
 
     public func paths(in file: UrkelFile, maxPaths: Int = 100) -> [MachinePath] {

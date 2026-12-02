@@ -2,6 +2,7 @@
 
 import Parsing
 import UrkelAST
+import Foundation
 
 /// Parses the machine declaration name and optional context type.
 /// Call this with the content AFTER stripping "machine" from the start of the line.
@@ -9,7 +10,7 @@ struct MachineDeclParser: Parser {
     let fallback: String?
 
     func parse(_ input: inout Substring) throws -> (name: String, contextType: String?) {
-        var rest = String(input).trimmingCharacters(in: .whitespaces)
+        let rest = String(input).trimmingCharacters(in: .whitespaces)
         input = input[input.endIndex...]  // consume all
 
         if rest.isEmpty {

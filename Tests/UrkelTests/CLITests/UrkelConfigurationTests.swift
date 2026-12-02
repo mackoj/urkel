@@ -118,7 +118,7 @@ struct UrkelConfigurationResolverTests {
     func validateConfigurationDataLegacySwiftImports() throws {
         let json = #"{"swiftImports": ["Foundation"]}"#
         let data = json.data(using: .utf8)!
-        #expect(throws: Error.self) {
+        #expect(throws: (any Error).self) {
             try UrkelConfigurationResolver.validateConfigurationData(data)
         }
     }
@@ -127,7 +127,7 @@ struct UrkelConfigurationResolverTests {
     func validateConfigurationDataLegacyTemplateImports() throws {
         let json = #"{"templateImports": ["Foundation"]}"#
         let data = json.data(using: .utf8)!
-        #expect(throws: Error.self) {
+        #expect(throws: (any Error).self) {
             try UrkelConfigurationResolver.validateConfigurationData(data)
         }
     }
@@ -136,7 +136,7 @@ struct UrkelConfigurationResolverTests {
     func validateConfigurationDataNonObject() throws {
         let json = #"["not", "an", "object"]"#
         let data = json.data(using: .utf8)!
-        #expect(throws: Error.self) {
+        #expect(throws: (any Error).self) {
             try UrkelConfigurationResolver.validateConfigurationData(data)
         }
     }

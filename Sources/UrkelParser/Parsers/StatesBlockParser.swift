@@ -4,6 +4,7 @@
 
 import Parsing
 import UrkelAST
+import Foundation
 
 /// Parses a simple state declaration line (already trimmed of outer whitespace).
 struct SimpleStateDeclParser: Parser {

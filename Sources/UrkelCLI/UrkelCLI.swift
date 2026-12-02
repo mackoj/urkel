@@ -5,7 +5,7 @@ import UrkelVisualize
 
 @main
 struct UrkelCLI: AsyncParsableCommand {
-    nonisolated(unsafe) static var configuration = CommandConfiguration(
+    static let configuration = CommandConfiguration(
         commandName: "urkel",
         abstract: "Urkel — type-safe state machine code generator",
         subcommands: [Generate.self, Watch.self, Validate.self, Paths.self, TestStubs.self, Visualize.self]
@@ -14,7 +14,7 @@ struct UrkelCLI: AsyncParsableCommand {
 
 extension UrkelCLI {
     struct Generate: AsyncParsableCommand {
-        nonisolated(unsafe) static var configuration = CommandConfiguration(
+        static let configuration = CommandConfiguration(
             abstract: "Generate Swift code from .urkel files"
         )
 
@@ -47,8 +47,8 @@ extension UrkelCLI {
             let templateImports = normalizeImports(templateImport)
             let generator = UrkelGenerator()
 
-            var isDir = ObjCBool(false)
-            if FileManager.default.fileExists(atPath: input, isDirectory: &isDir), isDir.boolValue {
+            // Not `fileExists(atPath:isDirectory:)`: its `ObjCBool` out-pointer is unsafe under SE-0458.
+            if (try? URL(fileURLWithPath: input).resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == true {
                 _ = try generator.generateDirectory(
                     inputDirectoryPath: input,
                     outputPath: output,
@@ -75,7 +75,7 @@ extension UrkelCLI {
     }
 
     struct Watch: AsyncParsableCommand {
-        nonisolated(unsafe) static var configuration = CommandConfiguration(
+        static let configuration = CommandConfiguration(
             abstract: "Watch a directory for .urkel changes and regenerate"
         )
 
@@ -120,7 +120,7 @@ extension UrkelCLI {
     }
 
     struct Validate: AsyncParsableCommand {
-        nonisolated(unsafe) static var configuration = CommandConfiguration(
+        static let configuration = CommandConfiguration(
             abstract: "Validate a .urkel file and report diagnostics"
         )
 
@@ -148,7 +148,7 @@ extension UrkelCLI {
             } else {
                 for d in diagnostics {
                     let sev = d.severity == .error ? "error" : "warning"
-                    fputs("\(sev): \(d.message)\n", stderr)
+                    FileHandle.standardError.write(Data("\(sev): \(d.message)\n".utf8))
                 }
             }
 
@@ -159,7 +159,7 @@ extension UrkelCLI {
     }
 
     struct Paths: AsyncParsableCommand {
-        nonisolated(unsafe) static var configuration = CommandConfiguration(
+        static let configuration = CommandConfiguration(
             abstract: "Enumerate all init→final paths in a state machine"
         )
 
@@ -184,7 +184,7 @@ extension UrkelCLI {
     }
 
     struct TestStubs: AsyncParsableCommand {
-        nonisolated(unsafe) static var configuration = CommandConfiguration(
+        static let configuration = CommandConfiguration(
             abstract: "Generate Swift test stubs for all init→final paths"
         )
 
@@ -223,7 +223,7 @@ extension UrkelCLI {
 
 extension UrkelCLI {
     struct Visualize: AsyncParsableCommand {
-        nonisolated(unsafe) static var configuration = CommandConfiguration(
+        static let configuration = CommandConfiguration(
             abstract: "Generate a standalone HTML interactive visualizer"
         )
 

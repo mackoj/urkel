@@ -200,10 +200,9 @@ struct UrkelParserTests {
         do {
             _ = try UrkelParser.parse(source)
             Issue.record("Expected parse error")
-        } catch let e as UrkelParseError {
-            #expect(e.message.contains("Transition must follow"))
         } catch {
-            Issue.record("Unexpected error: \(error)")
+            // `parse` throws `UrkelParseError` only (typed throws), so no cast is needed.
+            #expect(error.message.contains("Transition must follow"))
         }
     }
 

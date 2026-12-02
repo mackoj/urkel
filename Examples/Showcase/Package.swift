@@ -1,4 +1,4 @@
-// swift-tools-version: 6.1
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
@@ -18,9 +18,21 @@ let package = Package(
         .target(
             name: "Showcase",
             dependencies: [],
+            swiftSettings: strictSettings,
             plugins: [
                 .plugin(name: "UrkelPlugin", package: "Urkel"),
             ]
         ),
-    ]
+    ],
+    swiftLanguageModes: [.v6]
 )
+
+var strictSettings: [SwiftSetting] {
+    [
+        .strictMemorySafety(),
+        .enableUpcomingFeature("ExistentialAny"),
+        .enableUpcomingFeature("InternalImportsByDefault"),
+        .enableUpcomingFeature("MemberImportVisibility"),
+        .treatAllWarnings(as: .error),
+    ]
+}

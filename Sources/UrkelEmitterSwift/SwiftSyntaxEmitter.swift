@@ -1,7 +1,7 @@
-import Foundation
+public import Foundation
 import SwiftParser
 import SwiftSyntax
-import UrkelAST
+public import UrkelAST
 
 // MARK: - SwiftSyntaxEmitter
 
@@ -17,25 +17,31 @@ import UrkelAST
 /// let files = try SwiftSyntaxEmitter().emit(file: urkelFile)
 /// try files.stateMachine.write(to: url, atomically: true, encoding: .utf8)
 /// ```
-public struct SwiftSyntaxEmitter {
+///
+/// The emitter holds no state, so one value can be shared across tasks.
+public struct SwiftSyntaxEmitter: Sendable {
     public init() {}
 
     // MARK: - Public API
 
     /// Emits three source files for the given machine and validates each one.
-    public func emit(file: UrkelFile) throws -> EmittedFiles {
+    ///
+    /// - Throws: `SwiftSyntaxEmitterError` only (typed throws, SE-0413).
+    public func emit(file: UrkelFile) throws(SwiftSyntaxEmitterError) -> EmittedFiles {
         let plan = EmitPlan(file)
         let sm  = emitStateMachineSource(for: plan)
         let cl  = emitClientSource(for: plan)
         let dep = emitDependencySource(for: plan)
-        try [sm, cl, dep].forEach { try validate(source: $0) }
+        for source in [sm, cl, dep] { try validate(source: source) }
         return EmittedFiles(stateMachine: sm, client: cl, dependency: dep)
     }
 
     // MARK: - Validation
 
     /// Parses `source` with `SwiftParser` and throws if any error nodes are present.
-    public func validate(source: String) throws {
+    ///
+    /// - Throws: `SwiftSyntaxEmitterError.syntaxError` (typed throws, SE-0413).
+    public func validate(source: String) throws(SwiftSyntaxEmitterError) {
         let tree = Parser.parse(source: source)
         guard !tree.hasError else {
             throw SwiftSyntaxEmitterError.syntaxError("Generated source has syntax errors")
@@ -386,7 +392,6 @@ public struct SwiftSyntaxEmitter {
         file: EmitPlan
     ) -> String {
         let machineT   = machineTypeName(for: file.machineName)
-        let phaseT     = phaseNamespaceName(for: file.machineName)
         let hasCtx     = file.contextType != nil
         let resolvedDest = resolveCompoundDest(dest, in: file)
         let returnT    = "\(machineT)<\(phasePath(for: resolvedDest, in: file))>"
@@ -973,7 +978,6 @@ public struct SwiftSyntaxEmitter {
             noopProps.append("            _\(varN)InnerState: nil")
         }
 
-        let subFactoryParams = subImports.map { "make\(typeName(from: $0.name))" }.joined(separator: ", ")
         let noopIgnoreBase  = initParams.isEmpty ? "" : "_"
         let noopIgnoreParts = ([noopIgnoreBase].filter { !$0.isEmpty } + subImports.map { "make\(typeName(from: $0.name))" }).filter { !$0.isEmpty }
         let noopIgnore: String = noopIgnoreParts.isEmpty ? "" : "\(noopIgnoreParts.joined(separator: ", ")) in\n            "
@@ -1303,7 +1307,6 @@ public struct SwiftSyntaxEmitter {
         if let first = transitions.first, case .timer(let td) = first.event, let firstDest = first.destination {
             let secs    = td.duration.seconds
             let secsLit = secs == Double(Int(secs)) ? "\(Int(secs))" : "\(secs)"
-            let destT   = typeName(from: firstDest.name)
             result.append("""
                 /// Starts the \(secsLit)-second timer for `\(sourceState) → \(firstDest.name)`.
                 /// Call immediately after entering `\(sourceState)`. The machine is consumed
@@ -1548,7 +1551,6 @@ public struct SwiftSyntaxEmitter {
 
         let enumName   = stateEnumTypeName(for: file.machineName)
         let machineT   = machineTypeName(for: file.machineName)
-        let phaseT     = phaseNamespaceName(for: file.machineName)
         let hasCtx     = file.contextType != nil
 
         var methods: [String] = []
@@ -1663,4 +1665,5 @@ public enum SwiftSyntaxEmitterError: Error, LocalizedError, Sendable {
 // MARK: - Backward-compatible alias
 
 /// v2 alias. Use `SwiftSyntaxEmitter` directly in new code.
+@available(*, deprecated, renamed: "SwiftSyntaxEmitter")
 public typealias UrkelV2Emitter = SwiftSyntaxEmitter

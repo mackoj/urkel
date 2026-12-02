@@ -476,7 +476,7 @@ swift run UrkelCLI validate Sources/Checkout/Checkout.urkel</code></pre>
       </div>
       <div>
         <ul>
-          <li>Swift 6.1 tools (Xcode 16.3 or later), macOS 13 or later.</li>
+          <li>Swift 6.2 tools (Xcode 26 or later), macOS 13 or later.</li>
           <li>Drop <code>.urkel</code> files into the target; the build plugin generates the machine, a runtime builder and a swift-dependencies client next to your code. The generated files import <code>Dependencies</code>, so the target depends on <a href="https://github.com/pointfreeco/swift-dependencies">swift-dependencies</a>.</li>
           <li>Prefer checked-in output? Run the <code>urkel-generate</code> command plugin instead of the build plugin.</li>
           <li>Configure output paths, imports or a Mustache template per directory with <code>urkel-config.json</code>.</li>

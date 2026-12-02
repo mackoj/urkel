@@ -1,7 +1,7 @@
-import Foundation
+public import Foundation
 
 public enum UrkelConfigurationError: Error, LocalizedError {
-    case invalidConfiguration(URL, underlyingError: Error)
+    case invalidConfiguration(URL, underlyingError: any Error)
 
     public var errorDescription: String? {
         switch self {

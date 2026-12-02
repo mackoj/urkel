@@ -2,6 +2,7 @@
 
 import Parsing
 import UrkelAST
+import Foundation
 
 /// Parses an import declaration from the content AFTER "@import ".
 struct ImportDeclParser: Parser {
