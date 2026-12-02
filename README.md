@@ -426,7 +426,7 @@ targets: [
     ),
 ]
 ```
-Requirements: Swift 6.1 tools (Xcode 16.3 or later), macOS 13 or later.
+Requirements: Swift 6.2 tools (Xcode 26 or later), macOS 13 or later.
 
 The plugin runs automatically when Xcode or SwiftPM builds the target, so there is no separate “run plugin” button. It resolves the `UrkelCLI` executable tool under the hood and writes generated files into the plugin work directory.
 
@@ -447,10 +447,13 @@ import UrkelParser
 import UrkelValidation
 import UrkelEmitterSwift
 
-let file = try UrkelParser.parse(source)              // throws UrkelParseError
+let file = try UrkelParser.parse(source)              // throws(UrkelParseError)
 let diagnostics = UrkelValidator.validate(file)       // [Diagnostic]
-let swift = try SwiftSyntaxEmitter().emit(file: file) // stateMachine, client, dependency
+let swift = try SwiftSyntaxEmitter().emit(file: file) // throws(SwiftSyntaxEmitterError)
 ```
+
+These entry points use typed throws, so `catch` gets the concrete error without a cast, and `UrkelParser`,
+`UrkelValidator` and `SwiftSyntaxEmitter` are `Sendable` value types: share one across tasks.
 
 ### 2. Create your first Machine
 Add a file named `Machine.urkel` anywhere in your target's source folder. The plugin will automatically detect it, compile it, and make the Typestate boilerplate available to your Swift code immediately.

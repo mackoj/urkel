@@ -1,8 +1,8 @@
 import Foundation
-import UrkelAST
+public import UrkelAST
 
 /// Renders a `UrkelFile` to Mermaid.js `stateDiagram-v2` format.
-public struct MermaidRenderer {
+public struct MermaidRenderer: Sendable {
     public init() {}
 
     public func render(_ file: UrkelFile) -> String {

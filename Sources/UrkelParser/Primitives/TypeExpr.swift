@@ -2,6 +2,7 @@
 // TypeExpr stops at delimiter characters and has trailing whitespace trimmed.
 
 import Parsing
+import Foundation
 
 /// Parses a type expression: consumes until ")", ",", "\n", or "\r".
 /// The result is trimmed of trailing whitespace.

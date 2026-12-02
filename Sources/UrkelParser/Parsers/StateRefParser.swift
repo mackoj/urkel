@@ -2,6 +2,7 @@
 
 import Parsing
 import UrkelAST
+import Foundation
 
 /// Parses a dot-joined state reference, e.g. "Active.Playing".
 struct StateRefParser: Parser {

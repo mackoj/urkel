@@ -1,5 +1,5 @@
 {
-  "originHash" : "b16c2a99446d6a2ad7c2d25650344d5288707c6ba4c7dbdc3847e94003396c5f",
+  "originHash" : "8e21d4a9354d1121612d16572b1c72322ff96d381c012519930c15ec98ea4a38",
   "pins" : [
     {
       "identity" : "combine-schedulers",
@@ -25,6 +25,15 @@
       "location" : "https://github.com/ChimeHQ/LanguageServerProtocol",
       "state" : {
         "revision" : "f7879c782c0845af9c576de7b8baedd946237286",
+        "version" : "0.14.0"
+      }
+    },
+    {
+      "identity" : "opencombine",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/OpenCombine/OpenCombine.git",
+      "state" : {
+        "revision" : "8576f0d579b27020beccbccc3ea6844f3ddfc2c2",
         "version" : "0.14.0"
       }
     },

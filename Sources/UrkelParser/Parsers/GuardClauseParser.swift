@@ -2,6 +2,7 @@
 
 import Parsing
 import UrkelAST
+import Foundation
 
 /// Parses a guard clause: "[guardName]", "[!guardName]", or "[else]".
 struct GuardClauseParser: Parser {

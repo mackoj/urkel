@@ -1,4 +1,4 @@
-// swift-tools-version: 6.1
+// swift-tools-version: 6.2
 import PackageDescription
 
 let package = Package(
@@ -22,7 +22,7 @@ let package = Package(
         .plugin(name: "UrkelGenerate", targets: ["UrkelGenerate"])
     ],
     dependencies: [
-        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.3.0"),
+        .package(url: "https://github.com/apple/swift-argument-parser", from: "1.4.0"),
         .package(url: "https://github.com/pointfreeco/swift-parsing", from: "0.13.0"),
         .package(url: "https://github.com/hummingbird-project/swift-mustache", from: "2.0.0"),
         .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.9.0"),
@@ -38,7 +38,8 @@ let package = Package(
         // 1. Pure AST value types — zero external dependencies
         .target(
             name: "UrkelAST",
-            path: "Sources/UrkelAST"
+            path: "Sources/UrkelAST",
+            swiftSettings: strictSettings
         ),
 
         // 2. Parser — depends on UrkelAST + swift-parsing
@@ -48,14 +49,16 @@ let package = Package(
                 "UrkelAST",
                 .product(name: "Parsing", package: "swift-parsing"),
             ],
-            path: "Sources/UrkelParser"
+            path: "Sources/UrkelParser",
+            swiftSettings: strictSettings
         ),
 
         // 3. Validator — depends on UrkelAST only
         .target(
             name: "UrkelValidation",
             dependencies: ["UrkelAST"],
-            path: "Sources/UrkelValidation"
+            path: "Sources/UrkelValidation",
+            swiftSettings: strictSettings
         ),
 
         // 4a. Swift code emitter — depends on UrkelAST + SwiftSyntax
@@ -67,7 +70,8 @@ let package = Package(
                 .product(name: "SwiftSyntaxBuilder", package: "swift-syntax"),
                 .product(name: "SwiftParser",        package: "swift-syntax"),
             ],
-            path: "Sources/UrkelEmitterSwift"
+            path: "Sources/UrkelEmitterSwift",
+            swiftSettings: strictSettings
         ),
 
         // 4b. Mustache template emitter — depends on UrkelAST + swift-mustache
@@ -78,7 +82,8 @@ let package = Package(
                 .product(name: "Mustache", package: "swift-mustache"),
             ],
             path: "Sources/UrkelEmitterMustache",
-            resources: [.process("Templates")]
+            resources: [.process("Templates")],
+            swiftSettings: strictSettings
         ),
 
         // 5. Umbrella — orchestration, config, LSP server, watch service
@@ -94,7 +99,8 @@ let package = Package(
                 .product(name: "Dependencies",           package: "swift-dependencies"),
                 .product(name: "LanguageServerProtocol", package: "LanguageServerProtocol"),
             ],
-            path: "Sources/Urkel"
+            path: "Sources/Urkel",
+            swiftSettings: strictSettings
         ),
         .executableTarget(
             name: "UrkelCLI",
@@ -103,12 +109,14 @@ let package = Package(
                 "UrkelVisualize",
                 .product(name: "ArgumentParser", package: "swift-argument-parser")
             ],
-            path: "Sources/UrkelCLI"
+            path: "Sources/UrkelCLI",
+            swiftSettings: strictSettings
         ),
         .target(
             name: "UrkelVisualize",
             dependencies: ["UrkelAST"],
-            path: "Sources/UrkelVisualize"
+            path: "Sources/UrkelVisualize",
+            swiftSettings: strictSettings
         ),
         .executableTarget(
             name: "UrkelLSP",
@@ -117,7 +125,8 @@ let package = Package(
                 .product(name: "JSONRPC", package: "JSONRPC"),
                 .product(name: "LanguageServerProtocol", package: "LanguageServerProtocol")
             ],
-            path: "Sources/UrkelLSP"
+            path: "Sources/UrkelLSP",
+            swiftSettings: strictSettings
         ),
         .plugin(
             name: "UrkelPlugin",
@@ -153,7 +162,21 @@ let package = Package(
                 "UrkelCLI",
                 .product(name: "SnapshotTesting",       package: "swift-snapshot-testing"),
                 .product(name: "InlineSnapshotTesting", package: "swift-snapshot-testing")
-            ]
+            ],
+            swiftSettings: strictSettings
         )
-    ]
+    ],
+    swiftLanguageModes: [.v6]
 )
+
+// Swift 6.2 is the floor: every setting below exists from tools 6.2 (SE-0458 strict memory safety, SE-0480 warning
+// control). Swift 6 language mode already enables strict concurrency checking. Plugin targets take no swiftSettings.
+var strictSettings: [SwiftSetting] {
+    [
+        .strictMemorySafety(),
+        .enableUpcomingFeature("ExistentialAny"),
+        .enableUpcomingFeature("InternalImportsByDefault"),
+        .enableUpcomingFeature("MemberImportVisibility"),
+        .treatAllWarnings(as: .error),
+    ]
+}

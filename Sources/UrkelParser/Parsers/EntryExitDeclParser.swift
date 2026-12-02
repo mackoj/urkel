@@ -2,6 +2,7 @@
 
 import Parsing
 import UrkelAST
+import Foundation
 
 /// Parses an @entry or @exit hook from the full trimmed line.
 struct EntryExitDeclParser: Parser {

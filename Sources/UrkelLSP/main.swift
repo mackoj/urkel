@@ -25,7 +25,7 @@ private struct UrkelLSPRunner {
             case let .request(request, handler, data):
                 await handleRequest(request, data: data, handler: handler)
             case let .error(error):
-                fputs("urkel-lsp error: \(error)\n", stderr)
+                FileHandle.standardError.write(Data("urkel-lsp error: \(error)\n".utf8))
             }
         }
     }
@@ -50,7 +50,7 @@ private struct UrkelLSPRunner {
                 )
                 try await session.sendNotification(response, method: "textDocument/publishDiagnostics")
             } catch {
-                fputs("urkel-lsp didOpen error: \(error)\n", stderr)
+                FileHandle.standardError.write(Data("urkel-lsp didOpen error: \(error)\n".utf8))
             }
             case "textDocument/didChange":
             do {
@@ -63,7 +63,7 @@ private struct UrkelLSPRunner {
                 )
                 try await session.sendNotification(response, method: "textDocument/publishDiagnostics")
             } catch {
-                fputs("urkel-lsp didChange error: \(error)\n", stderr)
+                FileHandle.standardError.write(Data("urkel-lsp didChange error: \(error)\n".utf8))
             }
         case "textDocument/didClose":
             do {
@@ -71,7 +71,7 @@ private struct UrkelLSPRunner {
                 let response = await server.didClose(uri: params.textDocument.uri)
                 try await session.sendNotification(response, method: "textDocument/publishDiagnostics")
             } catch {
-                fputs("urkel-lsp didClose error: \(error)\n", stderr)
+                FileHandle.standardError.write(Data("urkel-lsp didClose error: \(error)\n".utf8))
             }
         default:
             return false

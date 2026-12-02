@@ -1,6 +1,6 @@
-import Foundation
+public import Foundation
 import Mustache
-import UrkelAST
+public import UrkelAST
 
 // MARK: - MustacheEmitter
 
@@ -9,7 +9,7 @@ import UrkelAST
 /// Use this for customised output (different import style, naming convention,
 /// non-Swift targets) by supplying a Mustache template string.
 /// The primary Swift generation path is `SwiftSyntaxEmitter`.
-public struct MustacheEmitter {
+public struct MustacheEmitter: Sendable {
     public init() {}
 
     /// Renders the given Mustache template against the `UrkelFile`'s template context.

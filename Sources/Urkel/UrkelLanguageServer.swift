@@ -2,7 +2,7 @@ import Foundation
 import UrkelAST
 import UrkelParser
 import UrkelValidation
-import LanguageServerProtocol
+public import LanguageServerProtocol
 
 // Use explicit qualification to distinguish our Diagnostic from LanguageServerProtocol.Diagnostic
 internal typealias LSPDiagnostic = LanguageServerProtocol.Diagnostic
@@ -32,7 +32,7 @@ public actor UrkelLanguageServer {
 
     private enum CachedParse: Sendable {
         case success(UrkelFile)
-        case failure(Error)
+        case failure(any Error)
     }
 
     private enum TokenKind: Int, CaseIterable, Sendable {
@@ -84,15 +84,13 @@ public actor UrkelLanguageServer {
                     severity: d.severity == .error ? 1 : 2
                 )
             }
-        } catch let pe as UrkelParseError {
+        } catch let pe {  // `UrkelParseError`: `parse` has typed throws (SE-0413).
             return [UrkelDiagnostic(
                 line: pe.line,
                 column: pe.column ?? 1,
                 message: pe.message,
                 severity: 1
             )]
-        } catch {
-            return [UrkelDiagnostic(line: 1, column: 1, message: error.localizedDescription, severity: 1)]
         }
     }
 
@@ -283,11 +281,9 @@ private extension UrkelLanguageServer {
             let file = try UrkelParser.parse(source)
             let vDiags = UrkelValidator.validate(file)
             return vDiags.map { toLSPDiagnostic($0, source: source) }
-        } catch let pe as UrkelParseError {
+        } catch let pe {  // `UrkelParseError`: `parse` has typed throws (SE-0413).
             let r = lspRange(line: pe.line, column: pe.column ?? 1, length: 1)
             return [LSPDiagnostic(range: r, severity: .error, source: "urkel", message: pe.message)]
-        } catch {
-            return [LSPDiagnostic(range: .zero, severity: .error, source: "urkel", message: error.localizedDescription)]
         }
     }
 

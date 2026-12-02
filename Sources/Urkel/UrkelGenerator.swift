@@ -1,9 +1,9 @@
-import UrkelAST
+public import UrkelAST
 import UrkelParser
 import UrkelValidation
 import UrkelEmitterSwift
 import UrkelEmitterMustache
-import Foundation
+public import Foundation
 
 public enum UrkelGeneratorError: Error, LocalizedError {
     case fileNotFound(String)
@@ -28,7 +28,7 @@ public enum UrkelGeneratorError: Error, LocalizedError {
     }
 }
 
-public struct UrkelGenerator {
+public struct UrkelGenerator: Sendable {
     public init() {}
 
     @discardableResult
@@ -38,8 +38,9 @@ public struct UrkelGenerator {
             throw UrkelGeneratorError.fileNotFound(inputURL.path)
         }
 
-        var isDirectory = ObjCBool(false)
-        guard FileManager.default.fileExists(atPath: inputURL.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
+        // `resourceValues` instead of `fileExists(atPath:isDirectory:)`, whose `ObjCBool` out-pointer is an unsafe
+        // construct under strict memory safety (SE-0458). A missing file throws and lands in the `else` as before.
+        guard (try? inputURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == false else {
             throw UrkelGeneratorError.notAFile(inputURL.path)
         }
 
@@ -72,8 +73,9 @@ public struct UrkelGenerator {
             throw UrkelGeneratorError.fileNotFound(inputURL.path)
         }
 
-        var isDirectory = ObjCBool(false)
-        guard FileManager.default.fileExists(atPath: inputURL.path, isDirectory: &isDirectory), !isDirectory.boolValue else {
+        // `resourceValues` instead of `fileExists(atPath:isDirectory:)`, whose `ObjCBool` out-pointer is an unsafe
+        // construct under strict memory safety (SE-0458). A missing file throws and lands in the `else` as before.
+        guard (try? inputURL.resourceValues(forKeys: [.isDirectoryKey]))?.isDirectory == false else {
             throw UrkelGeneratorError.notAFile(inputURL.path)
         }
 

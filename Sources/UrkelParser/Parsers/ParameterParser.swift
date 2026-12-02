@@ -3,6 +3,7 @@
 
 import Parsing
 import UrkelAST
+import Foundation
 
 /// Parses a single parameter: "label: TypeExpr".
 /// The input must be the full parameter segment (e.g. "label: Result<A, B>"),

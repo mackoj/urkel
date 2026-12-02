@@ -82,10 +82,6 @@ struct SimpleStateDeclTests {
 
     @Test("Parses all SimpleStateDecl forms", arguments: stateRows)
     func parsesStateDecl(row: StateRow) throws {
-        let trans = row.kind == .`init`
-            ? "  \(row.name) -> go -> Done\n  final Done" : ""
-        let source = wrap(states: row.line + (trans.isEmpty ? "\n  init Idle\n  final Done" : "\n" + trans),
-                          transitions: "  Idle -> go -> Done")
         // Use a simpler targeted parse
         let isolated = """
         machine M
@@ -1186,13 +1182,11 @@ struct ParserErrorTests {
         do {
             _ = try UrkelParser.parse(row.source)
             Issue.record("Expected parse error for: \(row.description)")
-        } catch let e as UrkelParseError {
+        } catch let e {  // `UrkelParseError`: `parse` has typed throws.
             #expect(
                 e.message.contains(row.expectedFragment) || e.line > 0,
                 "Error '\(e.message)' does not mention '\(row.expectedFragment)'"
             )
-        } catch {
-            // Any error is acceptable for negative test
         }
     }
 

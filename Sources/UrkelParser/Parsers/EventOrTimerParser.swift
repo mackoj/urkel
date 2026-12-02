@@ -4,6 +4,7 @@
 
 import Parsing
 import UrkelAST
+import Foundation
 
 /// Parses the event/timer portion of a transition: "always", "after(...)", or "eventName(...)".
 struct EventOrTimerParser: Parser {
