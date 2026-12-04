@@ -207,6 +207,15 @@ dd { margin: 4px 0 0; color: var(--muted); font-size: 15.5px; }
 .tabs .panel > p { color: var(--muted); font-size: 15px; margin-bottom: 12px; }
 .js .panel[hidden] { display: none; }
 
+/* Code tour */
+.tour { margin-top: 40px; }
+.tour .panel > p { font-size: 16px; max-width: 72ch; }
+.tour-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
+@media (max-width: 960px) { .tour-pair { grid-template-columns: minmax(0, 1fr); } }
+.tour-pair pre { max-height: 640px; overflow: auto; }
+.src { margin-left: auto; color: var(--x-comment); font-size: 12.5px; text-decoration: none; }
+.src:hover { color: var(--x-text); text-decoration: underline; }
+
 /* Numbers */
 .stats { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 44px; border-top: 1.5px solid var(--ink); }
 @media (max-width: 860px) { .stats { grid-template-columns: repeat(2, 1fr); } }
@@ -258,6 +267,7 @@ footer a { color: var(--muted); }
         <li><a href="#how">How it works</a></li>
         <li><a href="#why">Why</a></li>
         <li><a href="#language">Language</a></li>
+        <li><a href="#tour">Code tour</a></li>
         <li><a href="#roadmap">Roadmap</a></li>
         <li><a href="#install">Install</a></li>
         <li><a href="https://github.com/mackoj/urkel">GitHub</a></li>
@@ -478,34 +488,10 @@ let again = try await cart.pay(amount: 4_200)
       </dl>
       <div class="tabs">
         <div role="tablist" aria-label="Examples">
-          <button role="tab" id="tab-lock" aria-controls="panel-lock" aria-selected="true">Door lock</button>
-          <button role="tab" id="tab-gen" aria-controls="panel-gen" aria-selected="false">Generated machine</button>
+          <button role="tab" id="tab-gen" aria-controls="panel-gen" aria-selected="true">Generated machine</button>
           <button role="tab" id="tab-lib" aria-controls="panel-lib" aria-selected="false">Embed the compiler</button>
         </div>
-        <div class="panel" role="tabpanel" id="panel-lock" aria-labelledby="tab-lock">
-          <p>Guards with an <code>[else]</code> branch, entry and exit hooks, an auto-lock timer, an output event and a wildcard source.</p>
-          <div class="block"><pre><code class="urkel">machine DoorLock
-
-@states
-  init  Locked
-  state Unlocked
-  state Alarmed
-  final Disabled
-
-@entry Unlocked / disengageBolt
-@exit  Unlocked / engageBolt
-@entry Alarmed  / soundAlarm
-
-@transitions
-  Locked -> enterPin(pin: String) [pinCorrect] -> Unlocked
-  Locked -> enterPin(pin: String) [else]       -> Alarmed
-  Unlocked -> lock                             -> Locked
-  Unlocked -> after(30s)                       -> Locked   # auto-lock
-  Unlocked -*> lockState(isOpen: Bool)                     # output event
-  Alarmed  -> reset(adminCode: String)         -> Locked
-  *        -> disable                          -> Disabled</code></pre></div>
-        </div>
-        <div class="panel" role="tabpanel" id="panel-gen" aria-labelledby="tab-gen" hidden>
+        <div class="panel" role="tabpanel" id="panel-gen" aria-labelledby="tab-gen">
           <p>Every state becomes an empty enum. The machine is generic over it, move-only, and carries your context.</p>
           <div class="block"><pre><code class="swift">// Generated for Checkout.urkel (bodies omitted)
 public enum CheckoutPhase {
@@ -535,6 +521,370 @@ import UrkelEmitterSwift
 let file = try UrkelParser.parse(source)              // throws(UrkelParseError)
 let diagnostics = UrkelValidator.validate(file)       // [Diagnostic]
 let swift = try SwiftSyntaxEmitter().emit(file: file) // throws(SwiftSyntaxEmitterError)</code></pre></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<section id="tour">
+  <div class="wrap">
+    <h2>Code tour.</h2>
+    <p class="lead">Machines from <a href="https://github.com/mackoj/urkel/tree/main/Examples/Showcase">Examples/Showcase</a>, as written, next to what Urkel generates from them.</p>
+    <div class="tabs tour">
+      <div role="tablist" aria-label="Code tour">
+        <button role="tab" id="tab-tour-toggle" aria-controls="panel-tour-toggle" aria-selected="true">Toggle</button>
+        <button role="tab" id="tab-tour-timers" aria-controls="panel-tour-timers" aria-selected="false">Timers</button>
+        <button role="tab" id="tab-tour-guards" aria-controls="panel-tour-guards" aria-selected="false">Guards and hooks</button>
+        <button role="tab" id="tab-tour-hierarchy" aria-controls="panel-tour-hierarchy" aria-selected="false">Nested states</button>
+        <button role="tab" id="tab-tour-client" aria-controls="panel-tour-client" aria-selected="false">Dependency client</button>
+        <button role="tab" id="tab-tour-always" aria-controls="panel-tour-always" aria-selected="false">Eventless moves</button>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-tour-toggle" aria-labelledby="tab-tour-toggle">
+        <p>The smallest machine: two states and one event. <code>toggle()</code> exists on <code>Off</code> and on <code>On</code>, with a different return type on each, and the final <code>Destroyed</code> phase has no transitions at all.</p>
+        <div class="tour-pair">
+          <div class="block">
+            <div class="ed-bar"><span class="title">toggle.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/toggle.urkel">View in Showcase</a></div>
+<pre><code class="urkel">## The simplest possible machine.
+## Demonstrates: core structure, wildcard source (*), final state.
+machine Toggle
+
+@states
+  init Off
+  state On
+  final Destroyed
+
+@transitions
+  Off -&gt; toggle   -&gt; On
+  On  -&gt; toggle   -&gt; Off
+  *   -&gt; destroy  -&gt; Destroyed
+
+@invariants
+  ## Both active states are reachable from init
+  reachable(On)
+  ## The terminal state is always reachable
+  reachable(Destroyed)
+  ## Every state has at least one outgoing transition
+  noDeadlock
+  ## No (state, event) pair routes to two unguarded destinations
+  deterministic</code></pre>
+          </div>
+          <div class="block">
+            <div class="ed-bar"><span class="title">Generated Swift</span></div>
+<pre><code class="swift">// Generated for toggle.urkel (bodies omitted)
+public enum TogglePhase {
+    /// The initial phase.
+    public enum Off {}
+    public enum On {}
+    /// A terminal phase — no further transitions.
+    public enum Destroyed {}
+}
+
+public struct ToggleMachine&lt;Phase&gt;: ~Copyable, Sendable { … }
+
+extension ToggleMachine where Phase == TogglePhase.Off {
+    public consuming func toggle() -&gt; ToggleMachine&lt;TogglePhase.On&gt;
+}
+
+extension ToggleMachine where Phase == TogglePhase.On {
+    public consuming func toggle() -&gt; ToggleMachine&lt;TogglePhase.Off&gt;
+}</code></pre>
+          </div>
+        </div>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-tour-timers" aria-labelledby="tab-tour-timers" hidden>
+        <p><code>after(30s)</code> becomes a cancellable timer. Start it when you enter <code>Red</code>; <code>onFire</code> hands the machine back so you can move on with <code>toGreen()</code>. Leaving <code>Red</code> any other way cancels the timer.</p>
+        <div class="tour-pair">
+          <div class="block">
+            <div class="ed-bar"><span class="title">traffic-light.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/traffic-light.urkel">View in Showcase</a></div>
+<pre><code class="urkel">## Classic timer-driven state machine.
+## Demonstrates: after() timer, cyclic transitions, wildcard emergency stop.
+machine TrafficLight
+
+@states
+  init Red
+  state Green
+  state Yellow
+  final Emergency
+
+@transitions
+  Red    -&gt; after(30s) -&gt; Green
+  Green  -&gt; after(25s) -&gt; Yellow
+  Yellow -&gt; after(5s)  -&gt; Red
+  *      -&gt; emergency  -&gt; Emergency
+
+@invariants
+  ## The full three-colour cycle is reachable
+  reachable(Green)
+  reachable(Yellow)
+  ## Emergency stop is always accessible
+  reachable(Emergency)
+  ## Intentional: this machine cycles forever — allPathsReachFinal is NOT declared
+  noDeadlock
+  deterministic</code></pre>
+          </div>
+          <div class="block">
+            <div class="ed-bar"><span class="title">Generated Swift</span></div>
+<pre><code class="swift">// Generated for traffic-light.urkel (bodies omitted)
+extension TrafficLightMachine where Phase == TrafficLightPhase.Red {
+    /// Starts the 30-second timer for `Red → Green`.
+    public consuming func startTimer(
+        onFire: @escaping @Sendable (consuming TrafficLightMachine&lt;TrafficLightPhase.Red&gt;) async -&gt; Void
+    ) -&gt; TrafficLightMachine&lt;TrafficLightPhase.Red&gt;
+
+    /// Performs the timer-fired transition `Red → Green`.
+    public consuming func toGreen() -&gt; TrafficLightMachine&lt;TrafficLightPhase.Green&gt;
+}</code></pre>
+          </div>
+        </div>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-tour-guards" aria-labelledby="tab-tour-guards" hidden>
+        <p>A guarded event can land in more than one state, so it returns the combined <code>DoorLockState</code> enum instead of a single phase. Guards and <code>@entry</code> / <code>@exit</code> hooks are closures you supply in the runtime builder.</p>
+        <div class="tour-pair">
+          <div class="block">
+            <div class="ed-bar"><span class="title">door-lock.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/door-lock.urkel">View in Showcase</a></div>
+<pre><code class="urkel">## Keypad door lock with PIN and biometric entry.
+## Demonstrates: [guard] + [else] on same event, after() for auto-lock + alarm timeout,
+##               output event for lock state stream (notify UI).
+machine DoorLock
+
+@states
+  init  Locked
+  state Unlocked
+  state Alarmed
+  final Disabled
+
+@entry Unlocked / disengageBolt
+@exit  Unlocked / engageBolt
+@entry Alarmed  / soundAlarm
+@exit  Alarmed  / silenceAlarm
+
+@transitions
+  Locked -&gt; enterPin(pin: String) [pinCorrect]      -&gt; Unlocked
+  Locked -&gt; enterPin(pin: String) [else]            -&gt; Alarmed   # wrong PIN
+  Locked -&gt; biometricScan        [biometricValid]   -&gt; Unlocked
+  Locked -&gt; biometricScan        [else]             -&gt; Locked    # failed scan: stay locked
+
+  Unlocked -&gt; lock                                  -&gt; Locked
+  Unlocked -&gt; after(30s)                            -&gt; Locked    # auto-lock timeout
+  Unlocked -*&gt; lockState(isOpen: Bool)              # output: lock state stream
+
+  Alarmed -&gt; reset(adminCode: String)               -&gt; Locked
+  Alarmed -&gt; after(5min)                            -&gt; Locked    # alarm auto-reset
+
+  * -&gt; disable -&gt; Disabled</code></pre>
+          </div>
+          <div class="block">
+            <div class="ed-bar"><span class="title">Generated Swift</span></div>
+<pre><code class="swift">// Generated for door-lock.urkel (bodies omitted)
+extension DoorLockMachine where Phase == DoorLockPhase.Locked {
+    /// Handles `enterPin` — pattern-match the result for each guard branch.
+    public consuming func enterPin(pin: String) -&gt; DoorLockState
+}
+
+public enum DoorLockState: ~Copyable {
+    case locked(DoorLockMachine&lt;DoorLockPhase.Locked&gt;)
+    case unlocked(DoorLockMachine&lt;DoorLockPhase.Unlocked&gt;)
+    case alarmed(DoorLockMachine&lt;DoorLockPhase.Alarmed&gt;)
+    case disabled(DoorLockMachine&lt;DoorLockPhase.Disabled&gt;)
+}
+
+// In DoorLockClientRuntime
+public typealias DisengageBoltAction = @Sendable () async -&gt; Void
+public typealias PinCorrectGuard = @Sendable () async -&gt; Bool</code></pre>
+          </div>
+        </div>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-tour-hierarchy" aria-labelledby="tab-tour-hierarchy" hidden>
+        <p>A compound state nests its phases, so <code>MediaPlayerPhase.Active.Playing</code> is a type of its own. Entering <code>Active</code> lands in its <code>init</code> child, and <code>Active.History</code> returns to the last child you were in.</p>
+        <div class="tour-pair">
+          <div class="block">
+            <div class="ed-bar"><span class="title">media-player.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/media-player.urkel">View in Showcase</a></div>
+<pre><code class="urkel">## Media player with compound (hierarchical) Active state and history.
+## Demonstrates: compound states, @history, @entry/@exit on sub-states,
+##               -&gt;&gt; in-place seek handler, -&gt;&gt; output progress stream,
+##               history pseudostate as transition target.
+machine MediaPlayer
+
+@states
+  init Idle
+  state Active @history {
+    init Buffering
+    state Playing
+    state Paused
+
+    Buffering -&gt; bufferReady    -&gt; Playing
+    Playing   -&gt; pause          -&gt; Paused
+    Paused    -&gt; resume         -&gt; Playing
+    Playing   -&gt; bufferUnderrun -&gt; Buffering
+  }
+  state Error
+  final Stopped
+
+@entry Active.Playing / startPlayback
+@exit  Active.Playing / pausePlayback
+
+@transitions
+  Idle   -&gt; load(url: URL)        -&gt; Active
+  Active -&gt; stop                  -&gt; Idle
+  Active -&gt; error(e: Error)       -&gt; Error
+  Error  -&gt; retry                 -&gt; Active.History   # restore last sub-state
+  Error  -&gt; stop                  -&gt; Idle
+
+  Active -*&gt; progress(pct: Float)                     # output: playback position stream
+  Active -*&gt; seek(position: Double) / doSeek          # in-place: caller seeks, no re-entry
+
+  * -&gt; shutdown -&gt; Stopped
+
+@invariants
+  ## All three playback sub-states are reachable from init
+  reachable(Active.Playing)
+  reachable(Active.Paused)
+  reachable(Active.Buffering)
+  ## Error is always recoverable — retry restores the last active sub-state
+  reachable(Error -&gt; Active)
+  ## Error has a non-history exit too — stop clears back to Idle
+  reachable(Error -&gt; Idle)
+  ## Shutdown is always reachable
+  reachable(Stopped)
+  noDeadlock
+  allPathsReachFinal</code></pre>
+          </div>
+          <div class="block">
+            <div class="ed-bar"><span class="title">Generated Swift</span></div>
+<pre><code class="swift">// Generated for media-player.urkel (bodies omitted)
+public enum MediaPlayerPhase {
+    /// The initial phase.
+    public enum Idle {}
+    public enum Active {
+        public enum Buffering {}
+        public enum Playing {}
+        public enum Paused {}
+    }
+    public enum Error {}
+    /// A terminal phase — no further transitions.
+    public enum Stopped {}
+}
+
+public enum MediaPlayerActiveState: ~Copyable {
+    case buffering(MediaPlayerMachine&lt;MediaPlayerPhase.Active.Buffering&gt;)
+    case playing(MediaPlayerMachine&lt;MediaPlayerPhase.Active.Playing&gt;)
+    case paused(MediaPlayerMachine&lt;MediaPlayerPhase.Active.Paused&gt;)
+}
+
+extension MediaPlayerMachine where Phase == MediaPlayerPhase.Idle {
+    public consuming func load(url: URL) -&gt; MediaPlayerMachine&lt;MediaPlayerPhase.Active.Buffering&gt;
+}</code></pre>
+          </div>
+        </div>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-tour-client" aria-labelledby="tab-tour-client" hidden>
+        <p>Parameters on the <code>init</code> state become the parameters of the client's factory. The client is a swift-dependencies <code>DependencyKey</code>: tests and previews get <code>.noop</code>, and you provide <code>makeLive()</code> for the app, usually with <code>.fromRuntime(_:)</code>.</p>
+        <div class="tour-pair">
+          <div class="block">
+            <div class="ed-bar"><span class="title">folder-watch.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/folder-watch.urkel">View in Showcase</a></div>
+<pre><code class="urkel">## File-system watcher using the Stream Production Pattern.
+## Demonstrates: init(params) on init state, @entry/@exit for stream lifecycle
+##               (replaces the old @continuation), output event as stream declaration.
+## This is the canonical v2 replacement for the FolderWatch example that originally
+## needed @continuation. The stream is started in @entry and stopped in @exit.
+## Events flow out via "-*&gt; directoryEvent(event: FSEvent)" — no @continuation needed.
+machine FolderWatch
+
+@states
+  init(directory: URL, debounceMs: Int) Idle
+  state Watching
+  state Error
+  final Stopped
+
+@entry Watching / startFSStream
+@exit  Watching / stopFSStream
+
+@transitions
+  Idle     -&gt; start                                 -&gt; Watching
+  Watching -*&gt; directoryEvent(event: FSEvent)       # output: stream of FS events
+  Watching -&gt; watchError(error: Error)              -&gt; Error
+  Error    -&gt; retry                                 -&gt; Watching
+  Error    -&gt; after(10s)                            -&gt; Watching   # auto-retry back-off
+
+  Watching -&gt; stop -&gt; Stopped</code></pre>
+          </div>
+          <div class="block">
+            <div class="ed-bar"><span class="title">Generated Swift</span></div>
+<pre><code class="swift">// Generated for folder-watch.urkel (excerpt)
+@DependencyClient
+public struct FolderWatchClient: Sendable {
+    public var makeObserver: @Sendable (URL, Int) -&gt; FolderWatchMachine&lt;FolderWatchPhase.Idle&gt;
+}
+
+extension FolderWatchClient: DependencyKey {
+    public static var testValue:    Self { .noop }
+    public static var previewValue: Self { .noop }
+    public static var liveValue:    Self { .makeLive() }
+}
+
+extension DependencyValues {
+    public var folderWatch: FolderWatchClient { get set }
+}</code></pre>
+          </div>
+        </div>
+      </div>
+      <div class="panel" role="tabpanel" id="panel-tour-always" aria-labelledby="tab-tour-always" hidden>
+        <p>An <code>always</code> transition fires without an event. Its guards are checked by <code>autoTransition()</code>, which you call right after entering the phase; with guards, it returns the combined <code>RunnerState</code>.</p>
+        <div class="tour-pair">
+          <div class="block">
+            <div class="ed-bar"><span class="title">runner.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/runner.urkel">View in Showcase</a></div>
+<pre><code class="urkel">## 2D endless-runner character animation (inspired by Apple GameplayKit guide).
+## Demonstrates: @entry for animation/sound, always for gravity-based
+##               automatic transition (upward speed reaches zero -&gt; Falling),
+##               -&gt;&gt; always / action for per-frame position update.
+machine Runner
+
+@states
+  init Running
+  state Jumping
+  state Falling
+  final Crashed
+
+@entry Running / loopRunAnimation
+@entry Jumping / playJumpSound, startJumpAnimation
+@entry Falling / startFallAnimation
+@exit  Falling / playLandingSound, playLandingAnimation
+
+@transitions
+  Running -&gt; jump              -&gt; Jumping
+  Running -&gt; runOffLedge       -&gt; Falling
+
+  ## Per-frame: move character upward, decelerating with gravity
+  Jumping -*&gt; always           / applyGravityUp
+
+  ## Automatic: when upward velocity reaches zero, start falling
+  Jumping -&gt; always [upwardVelocityZero] -&gt; Falling
+
+  ## Per-frame: move character downward
+  Falling -*&gt; always           / applyGravityDown
+
+  ## Automatic: when character touches ground, return to Running
+  Falling -&gt; always [touchingGround]     -&gt; Running
+
+  Running -&gt; hitObstacle       -&gt; Crashed
+  Falling -&gt; hitObstacle       -&gt; Crashed</code></pre>
+          </div>
+          <div class="block">
+            <div class="ed-bar"><span class="title">Generated Swift</span></div>
+<pre><code class="swift">// Generated for runner.urkel (bodies omitted)
+extension RunnerMachine where Phase == RunnerPhase.Jumping {
+    /// Evaluates `always` guards and transitions automatically.
+    public consuming func autoTransition() -&gt; RunnerState
+}
+
+extension RunnerMachine where Phase == RunnerPhase.Falling {
+    public consuming func hitObstacle() -&gt; RunnerMachine&lt;RunnerPhase.Crashed&gt;
+
+    /// Evaluates `always` guards and transitions automatically.
+    public consuming func autoTransition() -&gt; RunnerState
+}</code></pre>
+          </div>
         </div>
       </div>
     </div>
@@ -775,25 +1125,27 @@ function render() {
 document.querySelectorAll("[data-call]").forEach((b) => b.addEventListener("click", () => call(b.dataset.call)));
 reset();
 
-// Tabs.
-const tabs = [...document.querySelectorAll('[role="tab"]')];
-function select(tab, focus) {
-  for (const t of tabs) {
-    const on = t === tab;
-    t.setAttribute("aria-selected", on);
-    t.tabIndex = on ? 0 : -1;
-    document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
-  }
-  if (focus) tab.focus();
-}
-tabs.forEach((tab, i) => {
-  tab.addEventListener("click", () => select(tab));
-  tab.addEventListener("keydown", (e) => {
-    const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
-    if (step) select(tabs[(i + step + tabs.length) % tabs.length], true);
+// Tabs, one group per tablist.
+for (const list of document.querySelectorAll('[role="tablist"]')) {
+  const tabs = [...list.querySelectorAll('[role="tab"]')];
+  const select = (tab, focus) => {
+    for (const t of tabs) {
+      const on = t === tab;
+      t.setAttribute("aria-selected", on);
+      t.tabIndex = on ? 0 : -1;
+      document.getElementById(t.getAttribute("aria-controls")).hidden = !on;
+    }
+    if (focus) tab.focus();
+  };
+  tabs.forEach((tab, i) => {
+    tab.addEventListener("click", () => select(tab));
+    tab.addEventListener("keydown", (e) => {
+      const step = e.key === "ArrowRight" ? 1 : e.key === "ArrowLeft" ? -1 : 0;
+      if (step) select(tabs[(i + step + tabs.length) % tabs.length], true);
+    });
   });
-});
-select(tabs[0]);
+  select(tabs.find((t) => t.getAttribute("aria-selected") === "true") ?? tabs[0]);
+}
 
 // Copy buttons.
 for (const button of document.querySelectorAll("[data-copy]")) {
