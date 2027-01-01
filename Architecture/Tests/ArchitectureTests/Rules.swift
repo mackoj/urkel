@@ -8,8 +8,8 @@ extension Rule {
         rationale: """
             Urkel is split into fine-grained products so a client imports only what it needs (CODING_STANDARDS.md, \
             "Module layering"): `UrkelAST` has no dependencies, the parser adds swift-parsing, the Swift emitter adds \
-            swift-syntax, the Mustache emitter adds swift-mustache, and validation and visualisation need only the \
-            AST. An extra import couples two layers, or makes every client of a small product build a large one.
+            swift-syntax, the Mustache emitter adds swift-mustache, and validation needs only the AST. \
+            An extra import couples two layers, or makes every client of a small product build a large one.
             """,
         howToFix: """
             Move the code to the module that already owns the dependency, or pass the value in from the umbrella \
@@ -29,12 +29,12 @@ extension Rule {
 
     static let pipelinePerformsNoIO = Rule(
         id: "pipeline-performs-no-io",
-        title: "The AST, parser, validator, Swift emitter and visualiser perform no I/O and read no clock.",
+        title: "The AST, parser, validator and Swift emitter perform no I/O and read no clock.",
         category: .purity,
         rationale: """
             The pipeline is a function from `.urkel` text to an AST, diagnostics and Swift source \
             (CODING_STANDARDS.md, "Pure pipeline"). The same input gives the same output in the build plugin, the \
-            CLI, the language server and the tests. Reading files, spawning processes, `Date()` or `print` belong to \
+            CLI, an editor and the tests. Reading files, spawning processes, `Date()` or `print` belong to \
             the umbrella `Urkel` module and the CLI, which own configuration and output paths.
             """,
         howToFix: """
@@ -55,7 +55,7 @@ extension Rule {
         title: "Library code has no `try!`, `as!`, `fatalError`, `precondition` or `preconditionFailure`.",
         category: .errors,
         rationale: """
-            Urkel runs inside a client's build (the SPM plugin), their editor (the language server) and their tests. \
+            Urkel runs inside a client's build (the SPM plugin), their editor (the language server in urkel-tools) and their tests. \
             A trap there crashes the host process instead of pointing at the line of `.urkel` that caused it \
             (CODING_STANDARDS.md, "Errors are values"). The emitter may write `fatalError` into generated code as \
             text; that is a string, not a call, and passes.
@@ -79,10 +79,10 @@ extension Rule {
         title: "Every public type in `UrkelAST` is a struct or enum declared `Equatable`, `Sendable` and `Codable`.",
         category: .models,
         rationale: """
-            The AST is the single source of truth shared by the parser, validator, emitters, visualiser and \
-            language server (CODING_STANDARDS.md, "The AST is plain data"). `Equatable` lets the parser's \
-            round-trip and property tests compare whole trees, `Sendable` lets the language server and the watch \
-            service hand it across tasks, and `Codable` feeds the visualiser and template contexts. A class would \
+            The AST is the single source of truth shared by the parser, validator, emitters and \
+            urkel-tools (CODING_STANDARDS.md, "The AST is plain data"). `Equatable` lets the parser's \
+            round-trip and property tests compare whole trees, `Sendable` lets a language server and the watch \
+            service hand it across tasks, and `Codable` feeds template contexts and other tools. A class would \
             share mutable state between those consumers.
             """,
         howToFix: "Make it a struct or enum and declare all three conformances on the type, like its neighbours.",

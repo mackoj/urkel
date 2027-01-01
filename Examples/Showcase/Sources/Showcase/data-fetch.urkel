@@ -13,7 +13,7 @@ machine DataFetch
 @transitions
   Idle    -> fetch                                  -> Loading
   Loading -> success(data: Data)                    -> Loaded
-  Loading -> failure(error: Error)                  -> Failed
+  Loading -> failure(error: any Error)                  -> Failed
   Loading -> after(30s)                             -> Failed    # request timeout
   Loading -> cancel                                 -> Cancelled
 
@@ -22,7 +22,7 @@ machine DataFetch
 
   Failed  -> retry [retriesRemaining]               -> Loading
   Failed  -> retry [else]                           -> Cancelled  # no retries left
-  Failed  -*> error(reason: Error)                  # output: latest error stream
+  Failed  -*> error(reason: any Error)                  # output: latest error stream
 
   * -> cancel -> Cancelled
 

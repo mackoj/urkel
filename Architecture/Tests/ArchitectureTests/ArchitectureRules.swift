@@ -7,11 +7,10 @@ struct ArchitectureRules {
     static func sources() throws -> Scope { try urkel().productionCode.in("/Sources") }
     static func tests() throws -> Scope { try urkel().testCode.in("/Tests") }
 
-    /// The modules of the compiler pipeline: source text in, AST, diagnostics, Swift source or a graph out.
+    /// The modules of the compiler pipeline: source text in, AST, diagnostics or Swift source out.
     static func pipeline() throws -> Scope {
         try sources().in(
-            "Sources/UrkelAST", "Sources/UrkelParser", "Sources/UrkelValidation", "Sources/UrkelEmitterSwift",
-            "Sources/UrkelVisualize")
+            "Sources/UrkelAST", "Sources/UrkelParser", "Sources/UrkelValidation", "Sources/UrkelEmitterSwift")
     }
 
     @Test func modulesImportWithinTheirBudget() throws {

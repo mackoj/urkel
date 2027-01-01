@@ -141,15 +141,10 @@ struct MustacheEmitterTests {
 
     // MARK: render(context:language:)
 
-    @Test("Bundled 'visualizer.html' template accepts context dict and produces HTML")
-    func visualizerHtmlTemplateAcceptsContextDict() throws {
-        let context: [String: Any] = [
-            "machineName": "TestMachine",
-            "graphJSON": "{\"nodes\":[],\"edges\":[]}",
-        ]
-        let output = try emitter.render(context: context, language: "visualizer.html")
-        #expect(output.contains("<!DOCTYPE html>"))
-        #expect(output.contains("TestMachine"))
+    @Test("A bundled template also renders a plain context dictionary")
+    func bundledTemplateAcceptsContextDict() throws {
+        let output = try emitter.render(context: ["imports": [["name": "kotlin.io"]]], language: "kotlin")
+        #expect(output.contains("import kotlin.io"))
     }
 
     // MARK: loadBundledTemplate

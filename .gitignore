@@ -28,3 +28,4 @@ Examples/**/*.html
 /Architecture/Package.resolved
 /Benchmarks/Package.resolved
 /Benchmarks/.benchmarkBaselines
+/Examples/Showcase/Package.resolved

@@ -10,11 +10,10 @@ enum Detect {
         "UrkelValidation": ["Foundation", "UrkelAST"],
         "UrkelEmitterSwift": ["Foundation", "UrkelAST", "SwiftSyntax", "SwiftSyntaxBuilder", "SwiftParser"],
         "UrkelEmitterMustache": ["Foundation", "UrkelAST", "Mustache"],
-        "UrkelVisualize": ["Foundation", "UrkelAST"],
     ]
 
     /// Imports in a budgeted module that its budget does not list. Modules without a budget (the umbrella, the
-    /// CLI, the LSP server) are not checked.
+    /// CLI) are not checked.
     static func importsOverBudget(in scope: Scope) -> [Match<ImportDeclSyntax>] {
         scope.imports.filter { match in
             guard let module = match.file.module, let allowed = importBudget[module] else { return false }

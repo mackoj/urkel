@@ -15,9 +15,7 @@ let package = Package(
         .library(name: "UrkelEmitterMustache", targets: ["UrkelEmitterMustache"]),
         // Umbrella: re-exports all sub-libraries for convenience
         .library(name: "Urkel", targets: ["Urkel"]),
-        .library(name: "UrkelVisualize", targets: ["UrkelVisualize"]),
         .executable(name: "UrkelCLI", targets: ["UrkelCLI"]),
-//        .executable(name: "urkel-lsp", targets: ["UrkelLSP"]),
         .plugin(name: "UrkelPlugin", targets: ["UrkelPlugin"]),
         .plugin(name: "UrkelGenerate", targets: ["UrkelGenerate"])
     ],
@@ -25,11 +23,8 @@ let package = Package(
         .package(url: "https://github.com/apple/swift-argument-parser", from: "1.4.0"),
         .package(url: "https://github.com/pointfreeco/swift-parsing", from: "0.13.0"),
         .package(url: "https://github.com/hummingbird-project/swift-mustache", from: "2.0.0"),
-        .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.9.0"),
         .package(url: "https://github.com/pointfreeco/swift-snapshot-testing", from: "1.12.0"),
-        .package(url: "https://github.com/ChimeHQ/JSONRPC", from: "0.9.0"),
-        .package(url: "https://github.com/ChimeHQ/LanguageServerProtocol", from: "0.14.0"),
-        .package(url: "https://github.com/swiftlang/swift-syntax", from: "601.0.0"),
+        .package(url: "https://github.com/swiftlang/swift-syntax", "601.0.0"..<"700.0.0"),
         .package(url: "https://github.com/swiftlang/swift-docc-plugin", from: "1.1.0")
     ],
     targets: [
@@ -86,7 +81,7 @@ let package = Package(
             swiftSettings: strictSettings
         ),
 
-        // 5. Umbrella — orchestration, config, LSP server, watch service
+        // 5. Umbrella — orchestration, config, watch service
         //    Re-exports all sub-targets for backward-compatible `import Urkel`
         .target(
             name: "Urkel",
@@ -96,8 +91,6 @@ let package = Package(
                 "UrkelValidation",
                 "UrkelEmitterSwift",
                 "UrkelEmitterMustache",
-                .product(name: "Dependencies",           package: "swift-dependencies"),
-                .product(name: "LanguageServerProtocol", package: "LanguageServerProtocol"),
             ],
             path: "Sources/Urkel",
             swiftSettings: strictSettings
@@ -106,26 +99,9 @@ let package = Package(
             name: "UrkelCLI",
             dependencies: [
                 "Urkel",
-                "UrkelVisualize",
                 .product(name: "ArgumentParser", package: "swift-argument-parser")
             ],
             path: "Sources/UrkelCLI",
-            swiftSettings: strictSettings
-        ),
-        .target(
-            name: "UrkelVisualize",
-            dependencies: ["UrkelAST"],
-            path: "Sources/UrkelVisualize",
-            swiftSettings: strictSettings
-        ),
-        .executableTarget(
-            name: "UrkelLSP",
-            dependencies: [
-                "Urkel",
-                .product(name: "JSONRPC", package: "JSONRPC"),
-                .product(name: "LanguageServerProtocol", package: "LanguageServerProtocol")
-            ],
-            path: "Sources/UrkelLSP",
             swiftSettings: strictSettings
         ),
         .plugin(
@@ -158,7 +134,6 @@ let package = Package(
                 "UrkelValidation",
                 "UrkelEmitterSwift",
                 "UrkelEmitterMustache",
-                "UrkelVisualize",
                 "UrkelCLI",
                 .product(name: "SnapshotTesting",       package: "swift-snapshot-testing"),
                 .product(name: "InlineSnapshotTesting", package: "swift-snapshot-testing")

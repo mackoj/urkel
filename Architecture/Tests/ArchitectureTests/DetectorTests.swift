@@ -22,7 +22,7 @@ import Testing
             in: Scope(files: [
                 SourceFile(path: "Sources/UrkelParser/A.swift", source: "import Foundation\nimport Parsing\nimport UrkelAST"),
                 SourceFile(path: "Sources/UrkelEmitterSwift/B.swift", source: "import SwiftParser\nimport SwiftSyntax"),
-                SourceFile(path: "Sources/Urkel/C.swift", source: "import Dependencies\nimport LanguageServerProtocol"),
+                SourceFile(path: "Sources/Urkel/C.swift", source: "import UrkelParser\nimport UrkelValidation"),
                 SourceFile(path: "Sources/UrkelCLI/D.swift", source: "import ArgumentParser"),
             ]))
         #expect(found.isEmpty)

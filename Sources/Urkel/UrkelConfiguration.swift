@@ -1,4 +1,5 @@
 public import Foundation
+public import UrkelEmitterSwift
 
 public enum UrkelConfigurationError: Error, LocalizedError {
     case invalidConfiguration(URL, underlyingError: any Error)
@@ -17,19 +18,22 @@ public struct UrkelGenerationOverrides: Sendable {
     public var language: String?
     public var swiftImports: [String]?
     public var templateImports: [String]?
+    public var dependencyClient: Bool?
 
     public init(
         templatePath: String? = nil,
         outputExtension: String? = nil,
         language: String? = nil,
         swiftImports: [String]? = nil,
-        templateImports: [String]? = nil
+        templateImports: [String]? = nil,
+        dependencyClient: Bool? = nil
     ) {
         self.templatePath = templatePath
         self.outputExtension = outputExtension
         self.language = language
         self.swiftImports = swiftImports
         self.templateImports = templateImports
+        self.dependencyClient = dependencyClient
     }
 }
 
@@ -44,6 +48,10 @@ public struct UrkelResolvedConfiguration: Equatable, Sendable {
     public let sourceExtensions: [String]?
     public let importsByLanguage: [String: [String]]
     public let nonescapable: Bool
+    /// Emit the swift-dependencies conformance. Off by default: the generated code then needs only Foundation.
+    public let dependencyClient: Bool
+    /// The access level of the generated Swift.
+    public let accessLevel: GeneratedAccessLevel
 
     public init(
         configurationURL: URL?,
@@ -55,7 +63,9 @@ public struct UrkelResolvedConfiguration: Equatable, Sendable {
         templateImports: [String]?,
         sourceExtensions: [String]?,
         importsByLanguage: [String: [String]],
-        nonescapable: Bool = false
+        nonescapable: Bool = false,
+        dependencyClient: Bool = false,
+        accessLevel: GeneratedAccessLevel = .public
     ) {
         self.configurationURL = configurationURL
         self.outputFolder = outputFolder
@@ -67,6 +77,8 @@ public struct UrkelResolvedConfiguration: Equatable, Sendable {
         self.sourceExtensions = sourceExtensions
         self.importsByLanguage = importsByLanguage
         self.nonescapable = nonescapable
+        self.dependencyClient = dependencyClient
+        self.accessLevel = accessLevel
     }
 }
 
@@ -150,7 +162,9 @@ public enum UrkelConfigurationResolver {
             templateImports: resolvedTemplateImports,
             sourceExtensions: normalizedSourceExtensions,
             importsByLanguage: importsByLanguage,
-            nonescapable: rawConfiguration.nonescapable ?? false
+            nonescapable: rawConfiguration.nonescapable ?? false,
+            dependencyClient: overrides.dependencyClient ?? rawConfiguration.dependencyClient ?? false,
+            accessLevel: rawConfiguration.accessLevel ?? .public
         )
     }
 
@@ -197,6 +211,8 @@ public enum UrkelConfigurationResolver {
           outputExtension: \(extensionValue)
           imports.swift: \(swiftImports)
           imports.template: \(templateImports)
+          dependencyClient: \(resolved.dependencyClient)
+          accessLevel: \(resolved.accessLevel.rawValue)
         """
     }
 }
@@ -212,6 +228,8 @@ extension UrkelConfigurationResolver {
         var language: String? = nil
         var imports: [String: [String]]? = nil
         var nonescapable: Bool? = nil
+        var dependencyClient: Bool? = nil
+        var accessLevel: GeneratedAccessLevel? = nil
     }
 
     static let legacyImportKeys: Set<String> = ["swiftImports", "templateImports"]

@@ -1,14 +1,13 @@
 import ArgumentParser
 import Foundation
 import Urkel
-import UrkelVisualize
 
 @main
 struct UrkelCLI: AsyncParsableCommand {
     static let configuration = CommandConfiguration(
         commandName: "urkel",
         abstract: "Urkel — type-safe state machine code generator",
-        subcommands: [Generate.self, Watch.self, Validate.self, Paths.self, TestStubs.self, Visualize.self]
+        subcommands: [Generate.self, Watch.self, Validate.self]
     )
 }
 
@@ -39,6 +38,9 @@ extension UrkelCLI {
         @Option(name: .long, parsing: .upToNextOption, help: "Template import(s)")
         var templateImport: [String] = []
 
+        @Flag(name: .long, help: "Also emit the swift-dependencies conformance (DependencyKey, DependencyValues)")
+        var dependencyClient: Bool = false
+
         @Flag(name: .long, help: "Print effective configuration and exit")
         var printEffectiveConfig: Bool = false
 
@@ -57,6 +59,7 @@ extension UrkelCLI {
                     language: lang,
                     swiftImports: swiftImports.isEmpty ? nil : swiftImports,
                     templateImports: templateImports.isEmpty ? nil : templateImports,
+                    dependencyClient: dependencyClient ? true : nil,
                     verboseConfiguration: printEffectiveConfig
                 )
             } else {
@@ -68,6 +71,7 @@ extension UrkelCLI {
                     language: lang,
                     swiftImports: swiftImports.isEmpty ? nil : swiftImports,
                     templateImports: templateImports.isEmpty ? nil : templateImports,
+                    dependencyClient: dependencyClient ? true : nil,
                     verboseConfiguration: printEffectiveConfig
                 )
             }
@@ -100,6 +104,9 @@ extension UrkelCLI {
         @Option(name: .long, parsing: .upToNextOption, help: "Template import(s)")
         var templateImport: [String] = []
 
+        @Flag(name: .long, help: "Also emit the swift-dependencies conformance (DependencyKey, DependencyValues)")
+        var dependencyClient: Bool = false
+
         @Flag(name: .long, help: "Print effective configuration and exit")
         var printEffectiveConfig: Bool = false
 
@@ -114,6 +121,7 @@ extension UrkelCLI {
                 language: lang,
                 swiftImports: swiftImports,
                 templateImports: templateImports,
+                dependencyClient: dependencyClient ? true : nil,
                 verboseConfiguration: printEffectiveConfig
             )
         }
@@ -155,95 +163,6 @@ extension UrkelCLI {
             if diagnostics.contains(where: { $0.severity == .error }) {
                 throw ExitCode.failure
             }
-        }
-    }
-
-    struct Paths: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(
-            abstract: "Enumerate all init→final paths in a state machine"
-        )
-
-        @Argument(help: "Input .urkel file")
-        var input: String
-
-        @Option(name: .long, help: "Maximum number of paths to enumerate")
-        var maxPaths: Int = 100
-
-        mutating func run() async throws {
-            let url = URL(fileURLWithPath: input)
-            let source = try String(contentsOf: url, encoding: .utf8)
-            let fallback = url.deletingPathExtension().lastPathComponent
-            let file = try UrkelParser().parse(source: source, machineNameFallback: fallback)
-
-            let paths = PathExplorer().paths(in: file, maxPaths: maxPaths)
-            let encoder = JSONEncoder()
-            encoder.outputFormatting = .prettyPrinted
-            let data = try encoder.encode(paths)
-            print(String(data: data, encoding: .utf8) ?? "[]")
-        }
-    }
-
-    struct TestStubs: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(
-            abstract: "Generate Swift test stubs for all init→final paths"
-        )
-
-        @Argument(help: "Input .urkel file")
-        var input: String
-
-        @Option(name: .long, help: "Maximum number of paths to cover")
-        var maxPaths: Int = 100
-
-        mutating func run() async throws {
-            let url = URL(fileURLWithPath: input)
-            let source = try String(contentsOf: url, encoding: .utf8)
-            let fallback = url.deletingPathExtension().lastPathComponent
-            let file = try UrkelParser().parse(source: source, machineNameFallback: fallback)
-
-            let machineTN = typeName(from: file.machineName)
-            let paths = PathExplorer().paths(in: file, maxPaths: maxPaths)
-
-            var lines = ["import Testing", "@testable import \(machineTN)", ""]
-            lines.append("@Suite(\"\(machineTN) path coverage\")")
-            lines.append("struct \(machineTN)PathTests {")
-
-            for (i, path) in paths.enumerated() {
-                let steps = path.steps.map { "\($0.from) -> \($0.event) -> \($0.to)" }.joined(separator: "; ")
-                lines.append("    @Test(\"path \(i + 1): \(steps)\")")
-                lines.append("    func path\(i + 1)() async throws {")
-                lines.append("        // TODO: implement path test for [\(steps)]")
-                lines.append("    }")
-                lines.append("")
-            }
-            lines.append("}")
-            print(lines.joined(separator: "\n"))
-        }
-    }
-}
-
-extension UrkelCLI {
-    struct Visualize: AsyncParsableCommand {
-        static let configuration = CommandConfiguration(
-            abstract: "Generate a standalone HTML interactive visualizer"
-        )
-
-        @Argument(help: "Input .urkel file")
-        var input: String
-
-        @Option(name: .shortAndLong, help: "Output HTML file (default: <name>.html)")
-        var output: String?
-
-        mutating func run() async throws {
-            let url = URL(fileURLWithPath: input)
-            let source = try String(contentsOf: url, encoding: .utf8)
-            let fallback = url.deletingPathExtension().lastPathComponent
-            let file = try UrkelParser().parse(source: source, machineNameFallback: fallback)
-            let graph = GraphJSON.from(file)
-            let html = try generateVisualizerHTML(graph: graph, machineName: file.machineName)
-            let outPath = output ?? url.deletingPathExtension().appendingPathExtension("html").path
-            try html.write(toFile: outPath, atomically: true, encoding: .utf8)
-            print("✓ Visualizer written to \(outPath)")
-            print("  Open in your browser: open \(outPath)")
         }
     }
 }

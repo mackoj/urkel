@@ -47,7 +47,7 @@ public struct MustacheEmitter: Sendable {
     ///
     /// - Parameters:
     ///   - context: Any value accepted by the Mustache library (e.g. `[String: Any]`).
-    ///   - language: Template name without extension (e.g. `"visualizer.html"`).
+    ///   - language: Template name without extension (e.g. `"kotlin"`).
     public func render(context: Any, language: String) throws -> String {
         let templateString = try loadBundledTemplate(language: language)
         return try render(context: context, templateString: templateString)

@@ -19,11 +19,11 @@ machine PriceTicker
 @transitions
   Disconnected -> connect(symbol: String)            -> Connecting
   Connecting   -> connected                          -> Subscribed
-  Connecting   -> connectionFailed(error: Error)     -> Error
+  Connecting   -> connectionFailed(error: any Error)     -> Error
 
   Subscribed   -*> priceUpdate(price: Decimal)       # output: live price stream
   Subscribed   ->  pause                             -> Paused
-  Subscribed   ->  socketError(error: Error)         -> Error
+  Subscribed   ->  socketError(error: any Error)         -> Error
 
   Paused       -> resume                             -> Subscribed
 

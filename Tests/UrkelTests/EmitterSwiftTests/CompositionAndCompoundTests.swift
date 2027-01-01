@@ -67,49 +67,49 @@ func makeVideoPlayerCompoundFile() -> UrkelFile {
 struct MachineCompositionTests {
     @Test("machine struct has _xState sub-machine state property")
     func machineHasSubMachineStateProperty() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeScaleFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
         #expect(files.stateMachine.contains("_bLEState"))
     }
     @Test("machine struct has _makeX factory property")
     func machineHasMakeFactoryProperty() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeScaleFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
         #expect(files.stateMachine.contains("_makeBLE"))
     }
     @Test("fork transition calls _makeX() and passes fresh state")
     func forkTransitionSpawnsSubMachine() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeScaleFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
         #expect(files.stateMachine.contains("let bLE = _makeBLE()"))
         #expect(files.stateMachine.contains("_bLEState: bLE"))
     }
     @Test("non-fork transitions carry _xState forward")
     func nonForkTransitionsCarryState() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeScaleFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
         #expect(files.stateMachine.contains("_bLEState: _bLEState"))
     }
     @Test("borrowing reactive method on combined state enum")
     func borrowingReactiveMethodEmitted() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeScaleFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
         #expect(files.stateMachine.contains("onBLEConnected"))
         #expect(files.stateMachine.contains("borrowing func onBLEConnected"))
     }
     @Test("consuming reactive method on combined state enum")
     func consumingReactiveMethodEmitted() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeScaleFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
         #expect(files.stateMachine.contains("onBLEError"))
         #expect(files.stateMachine.contains("consuming func onBLEError"))
     }
     @Test("client makeObserver accepts sub-machine factory param")
     func clientMakeObserverHasFactoryParam() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeScaleFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
         #expect(files.client.contains("() -> BLEState"))
     }
     @Test("all Scale files parse without errors")
     func scaleFilesParse() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeScaleFile())
-        let emitter = SwiftSyntaxEmitter()
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
+        let emitter = SwiftSyntaxEmitter(dependencyClient: true)
         try emitter.validate(source: files.stateMachine)
         try emitter.validate(source: files.client)
-        try emitter.validate(source: files.dependency)
+        try emitter.validate(source: #require(files.dependency))
     }
 }
 
@@ -119,7 +119,7 @@ struct MachineCompositionTests {
 struct CompoundStateTests {
     @Test("phase namespace has nested Playing enum with children")
     func nestedPhaseNamespace() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeVideoPlayerCompoundFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerCompoundFile())
         #expect(files.stateMachine.contains("public enum Playing {"))
         #expect(files.stateMachine.contains("public enum Buffering {}"))
         #expect(files.stateMachine.contains("public enum Streaming {}"))
@@ -127,31 +127,31 @@ struct CompoundStateTests {
     }
     @Test("inner state enum VideoPlayerPlayingState is generated")
     func innerStateEnumGenerated() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeVideoPlayerCompoundFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerCompoundFile())
         #expect(files.stateMachine.contains("VideoPlayerPlayingState"))
         #expect(files.stateMachine.contains("enum VideoPlayerPlayingState: ~Copyable"))
     }
-    @Test("machine struct has compound inner state property")
-    func machineHasInnerStateProperty() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeVideoPlayerCompoundFile())
-        #expect(files.stateMachine.contains("_playingInnerState"))
-        #expect(files.stateMachine.contains("VideoPlayerPlayingState?"))
+    @Test("machine struct does not store its own state enum, which would make it infinitely large")
+    func machineDoesNotStoreItself() throws {
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerCompoundFile())
+        #expect(!files.stateMachine.contains("_playingInnerState"))
+        #expect(!files.stateMachine.contains("VideoPlayerPlayingState?"))
     }
     @Test("bufferReady extension for Playing.Buffering -> Playing.Streaming")
     func bufferReadyExtension() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeVideoPlayerCompoundFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerCompoundFile())
         #expect(files.stateMachine.contains("Phase == VideoPlayerPhase.Playing.Buffering"))
         #expect(files.stateMachine.contains("func bufferReady"))
     }
     @Test("pause extension for Playing.Streaming -> Playing.Paused")
     func pauseExtension() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeVideoPlayerCompoundFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerCompoundFile())
         #expect(files.stateMachine.contains("Phase == VideoPlayerPhase.Playing.Streaming"))
         #expect(files.stateMachine.contains("func pause"))
     }
     @Test("stop generates extension for each child of Playing")
     func stopExtendsAllChildren() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeVideoPlayerCompoundFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerCompoundFile())
         let sm = files.stateMachine
         let bufferingExt = sm.contains("Phase == VideoPlayerPhase.Playing.Buffering")
         let streamingExt = sm.contains("Phase == VideoPlayerPhase.Playing.Streaming")
@@ -161,15 +161,15 @@ struct CompoundStateTests {
     }
     @Test("combined state enum uses VideoPlayerPlayingState for playing case")
     func combinedStateUsesInnerEnum() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeVideoPlayerCompoundFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerCompoundFile())
         #expect(files.stateMachine.contains("case playing(VideoPlayerPlayingState)"))
     }
     @Test("all VideoPlayer files parse without errors")
     func videoPlayerFilesParse() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeVideoPlayerCompoundFile())
-        let emitter = SwiftSyntaxEmitter()
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerCompoundFile())
+        let emitter = SwiftSyntaxEmitter(dependencyClient: true)
         try emitter.validate(source: files.stateMachine)
         try emitter.validate(source: files.client)
-        try emitter.validate(source: files.dependency)
+        try emitter.validate(source: #require(files.dependency))
     }
 }

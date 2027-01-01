@@ -18,7 +18,7 @@ machine FolderWatch
 @transitions
   Idle     -> start                                 -> Watching
   Watching -*> directoryEvent(event: FSEvent)       # output: stream of FS events
-  Watching -> watchError(error: Error)              -> Error
+  Watching -> watchError(error: any Error)              -> Error
   Error    -> retry                                 -> Watching
   Error    -> after(10s)                            -> Watching   # auto-retry back-off
 

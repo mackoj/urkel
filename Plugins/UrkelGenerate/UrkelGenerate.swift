@@ -35,7 +35,7 @@ struct UrkelGenerate: CommandPlugin {
                 let outputDirectoryURL = configuration.outputDirectoryURL(
                     in: packageDirectoryURL
                 )
-                let generatedURL = configuration.generatedOutputURL(
+                let generatedURLs = configuration.generatedOutputURLs(
                     for: sourceURL,
                     outputDirectoryURL: outputDirectoryURL
                 )
@@ -59,6 +59,10 @@ struct UrkelGenerate: CommandPlugin {
                     processArguments += ["--lang", language]
                 }
 
+                if configuration.raw.dependencyClient == true {
+                    processArguments.append("--dependency-client")
+                }
+
                 for item in configuration.swiftImports {
                     processArguments += ["--swift-import", item]
                 }
@@ -80,7 +84,7 @@ struct UrkelGenerate: CommandPlugin {
                     )
                 }
 
-                generatedFiles.append(generatedURL)
+                generatedFiles.append(contentsOf: generatedURLs)
             }
         }
 
@@ -151,6 +155,7 @@ struct UrkelGenerate: CommandPlugin {
         var outputExtension: String? = nil
         var language: String? = nil
         var imports: [String: [String]]? = nil
+        var dependencyClient: Bool? = nil
     }
 
     private struct ResolvedConfiguration {
@@ -221,20 +226,19 @@ struct UrkelGenerate: CommandPlugin {
             ).standardizedFileURL
         }
 
-        func generatedOutputURL(for sourceURL: URL, outputDirectoryURL: URL) -> URL {
+        /// Every file the CLI writes for `sourceURL`. A build command must declare them all: SwiftPM compiles only
+        /// declared outputs.
+        func generatedOutputURLs(for sourceURL: URL, outputDirectoryURL: URL) -> [URL] {
             let baseName = sourceURL.deletingPathExtension().lastPathComponent
-            let outputExtension = resolvedOutputExtension(for: sourceURL)
 
-            let outputName: String
-            if raw.template != nil || raw.language != nil {
-                outputName = "\(baseName).\(outputExtension)"
-            } else {
-                // For native Swift, use the first of the 3 generated files as the representative URL.
-                let machineName = pascalCased(baseName)
-                outputName = "\(machineName)Machine.swift"
+            guard raw.template == nil, raw.language == nil else {
+                return [outputDirectoryURL.appendingPathComponent("\(baseName).\(resolvedOutputExtension(for: sourceURL))")]
             }
 
-            return outputDirectoryURL.appendingPathComponent(outputName)
+            var suffixes = ["Machine", "Client"]
+            if raw.dependencyClient == true { suffixes.append("Client+Dependency") }
+            let name = pascalCased(baseName)
+            return suffixes.map { outputDirectoryURL.appendingPathComponent("\(name)\($0).swift") }
         }
 
         private func pascalCased(_ raw: String) -> String {

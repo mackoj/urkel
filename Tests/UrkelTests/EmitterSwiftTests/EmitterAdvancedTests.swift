@@ -198,7 +198,7 @@ struct FinalStateOutputTests {
 
     @Test("state data enum is emitted when final states have params")
     func stateDataEnumEmitted() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeLoginFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeLoginFile())
         #expect(files.stateMachine.contains("_LoginStateData"))
         #expect(files.stateMachine.contains("case success(user: User)"))
         #expect(files.stateMachine.contains("case failure(error: AuthError)"))
@@ -206,26 +206,26 @@ struct FinalStateOutputTests {
 
     @Test("state data enum has a 'none' case")
     func stateDataEnumHasNone() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeLoginFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeLoginFile())
         #expect(files.stateMachine.contains("case none"))
     }
 
     @Test("machine struct stores _stateData")
     func machineStructHasStateData() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeLoginFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeLoginFile())
         #expect(files.stateMachine.contains("fileprivate let _stateData: _LoginStateData"))
     }
 
     @Test("borrowing var properties on terminal phase with params")
     func borrowingVarOnFinalPhase() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeLoginFile())
-        #expect(files.stateMachine.contains("public borrowing var user: User"))
-        #expect(files.stateMachine.contains("public borrowing var error: AuthError"))
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeLoginFile())
+        #expect(files.stateMachine.contains("public var user: User"))
+        #expect(files.stateMachine.contains("public var error: AuthError"))
     }
 
     @Test("transition to final state captures state data")
     func transitionCapturesStateData() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeLoginFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeLoginFile())
         #expect(files.stateMachine.contains("_stateData: .success(user: user)"))
         #expect(files.stateMachine.contains("_stateData: .failure(error: error)"))
     }
@@ -234,7 +234,7 @@ struct FinalStateOutputTests {
     func transitionToNoParamFinalUsesNone() throws {
         // Stopped has no params in the FolderWatch fixture
         let file = makeFolderWatchFile()
-        let emitter = SwiftSyntaxEmitter()
+        let emitter = SwiftSyntaxEmitter(dependencyClient: true)
         let sdStates = emitter.statesWithData(in: file)
         #expect(sdStates.isEmpty, "FolderWatch has no param states")
         // No state data should appear in output
@@ -244,8 +244,8 @@ struct FinalStateOutputTests {
 
     @Test("stateMachine file with final-output parses without errors")
     func generatedFileParsesClean() throws {
-        try SwiftSyntaxEmitter().validate(source:
-            try SwiftSyntaxEmitter().emit(file: makeLoginFile()).stateMachine)
+        try SwiftSyntaxEmitter(dependencyClient: true).validate(source:
+            try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeLoginFile()).stateMachine)
     }
 }
 
@@ -256,38 +256,38 @@ struct StateCarriedDataTests {
 
     @Test("state data enum covers non-final param states")
     func stateDataCoverstIntermediateState() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeDataFetchFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeDataFetchFile())
         #expect(files.stateMachine.contains("_DataFetchStateData"))
         #expect(files.stateMachine.contains("case loaded(data: Data, source: URL)"))
     }
 
     @Test("borrowing var properties on non-final phase with params")
     func borrowingVarOnNonFinalPhase() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeDataFetchFile())
-        #expect(files.stateMachine.contains("public borrowing var data: Data"))
-        #expect(files.stateMachine.contains("public borrowing var source: URL"))
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeDataFetchFile())
+        #expect(files.stateMachine.contains("public var data: Data"))
+        #expect(files.stateMachine.contains("public var source: URL"))
     }
 
     @Test("transition to loaded state captures both params")
     func transitionCapturesMultipleParams() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeDataFetchFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeDataFetchFile())
         #expect(files.stateMachine.contains("_stateData: .loaded(data: data, source: source)"))
     }
 
     @Test("transition leaving param state uses .none for param-less destination")
     func leavingParamStateUsesNone() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeDataFetchFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeDataFetchFile())
         // accept() -> Done (no params) should use .none
         #expect(files.stateMachine.contains("_stateData: .none"))
     }
 
     @Test("all emitted files parse without errors (DataFetch)")
     func dataFetchFilesParseClean() throws {
-        let emitter = SwiftSyntaxEmitter()
+        let emitter = SwiftSyntaxEmitter(dependencyClient: true)
         let files   = try emitter.emit(file: makeDataFetchFile())
         try emitter.validate(source: files.stateMachine)
         try emitter.validate(source: files.client)
-        try emitter.validate(source: files.dependency)
+        try emitter.validate(source: #require(files.dependency))
     }
 }
 
@@ -298,7 +298,7 @@ struct ActionsEntryExitTests {
 
     @Test("action closures declared in machine struct")
     func actionClosuresInStruct() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makePlayerFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
         #expect(files.stateMachine.contains("_logPlayStart"))
         #expect(files.stateMachine.contains("_logStop"))
         #expect(files.stateMachine.contains("_startAnalytics"))
@@ -307,42 +307,42 @@ struct ActionsEntryExitTests {
 
     @Test("action closure type is async Void not throws")
     func actionClosureTypeIsVoid() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makePlayerFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
         #expect(files.stateMachine.contains("async -> Void"))
     }
 
     @Test("transition action is called in transition method body")
     func transitionActionCalledInBody() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makePlayerFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
         #expect(files.stateMachine.contains("await _logPlayStart("))
     }
 
     @Test("entry hook called after transition in method body")
     func entryHookCalledAfterTransition() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makePlayerFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
         #expect(files.stateMachine.contains("await _startAnalytics("))
     }
 
     @Test("exit hook called before transition in method body")
     func exitHookCalledBeforeTransition() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makePlayerFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
         #expect(files.stateMachine.contains("await _stopAnalytics("))
     }
 
     @Test("action typealias and field appear in client runtime")
     func actionInClientRuntime() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makePlayerFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
         #expect(files.client.contains("LogPlayStartAction"))
         #expect(files.client.contains("logPlayStartAction"))
     }
 
     @Test("all emitted files parse without errors (Player)")
     func playerFilesParseClean() throws {
-        let emitter = SwiftSyntaxEmitter()
+        let emitter = SwiftSyntaxEmitter(dependencyClient: true)
         let files   = try emitter.emit(file: makePlayerFile())
         try emitter.validate(source: files.stateMachine)
         try emitter.validate(source: files.client)
-        try emitter.validate(source: files.dependency)
+        try emitter.validate(source: #require(files.dependency))
     }
 }
 
@@ -353,28 +353,29 @@ struct GuardsTests {
 
     @Test("guard predicate closure declared in machine struct")
     func guardClosureInStruct() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeCheckoutFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeCheckoutFile())
         #expect(files.stateMachine.contains("_hasPaymentMethod"))
         #expect(files.stateMachine.contains("async -> Bool"))
     }
 
     @Test("guarded transition method returns combined state enum")
     func guardedTransitionReturnsStateEnum() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeCheckoutFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeCheckoutFile())
         // The checkout() method should return CheckoutState
         #expect(files.stateMachine.contains("-> CheckoutState"))
     }
 
-    @Test("guarded method has if/else branches")
+    @Test("guarded method tries each guard, then the else branch")
     func guardedMethodHasBranches() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeCheckoutFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeCheckoutFile())
         #expect(files.stateMachine.contains("await _hasPaymentMethod("))
-        #expect(files.stateMachine.contains("} else {"))
+        #expect(files.stateMachine.contains("if await _hasPaymentMethod("))
+        #expect(!files.stateMachine.contains("fatalError"))
     }
 
     @Test("guarded transition uses destination-qualified closure names")
     func guardedUsesDestinationQualifiedNames() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeCheckoutFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeCheckoutFile())
         // _checkoutToProcessing and _checkoutToNoPaymentMethod
         #expect(files.stateMachine.contains("_checkoutToProcessing"))
         #expect(files.stateMachine.contains("_checkoutToNoPaymentMethod"))
@@ -382,18 +383,18 @@ struct GuardsTests {
 
     @Test("guard typealias and field appear in client runtime")
     func guardInClientRuntime() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeCheckoutFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeCheckoutFile())
         #expect(files.client.contains("HasPaymentMethodGuard"))
         #expect(files.client.contains("hasPaymentMethodGuard"))
     }
 
     @Test("all emitted files parse without errors (Checkout)")
     func checkoutFilesParseClean() throws {
-        let emitter = SwiftSyntaxEmitter()
+        let emitter = SwiftSyntaxEmitter(dependencyClient: true)
         let files   = try emitter.emit(file: makeCheckoutFile())
         try emitter.validate(source: files.stateMachine)
         try emitter.validate(source: files.client)
-        try emitter.validate(source: files.dependency)
+        try emitter.validate(source: #require(files.dependency))
     }
 }
 
@@ -404,13 +405,13 @@ struct InternalTransitionTests {
 
     @Test("in-place transition generates borrowing func")
     func inPlaceGeneratesBorrowingFunc() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeVideoPlayerFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerFile())
         #expect(files.stateMachine.contains("public borrowing func seek("))
     }
 
     @Test("in-place method returns Void (async, not consuming)")
     func inPlaceMethodIsVoidNotConsuming() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeVideoPlayerFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerFile())
         #expect(files.stateMachine.contains("borrowing func seek(position: Double) async"))
         // Must NOT have 'consuming func seek'
         #expect(!files.stateMachine.contains("consuming func seek("))
@@ -418,17 +419,17 @@ struct InternalTransitionTests {
 
     @Test("in-place action is called in method body")
     func inPlaceActionCalled() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeVideoPlayerFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerFile())
         #expect(files.stateMachine.contains("await _emitSeekUI("))
     }
 
     @Test("all emitted files parse without errors (VideoPlayer)")
     func videoPlayerFilesParseClean() throws {
-        let emitter = SwiftSyntaxEmitter()
+        let emitter = SwiftSyntaxEmitter(dependencyClient: true)
         let files   = try emitter.emit(file: makeVideoPlayerFile())
         try emitter.validate(source: files.stateMachine)
         try emitter.validate(source: files.client)
-        try emitter.validate(source: files.dependency)
+        try emitter.validate(source: #require(files.dependency))
     }
 }
 
@@ -439,22 +440,22 @@ struct EventlessTransitionTests {
 
     @Test("always transition generates autoTransition method")
     func alwaysGeneratesAutoTransition() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeBootFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeBootFile())
         #expect(files.stateMachine.contains("func autoTransition()"))
     }
 
     @Test("unconditional always returns specific phase type")
     func unconditionalAlwaysReturnsSpecificPhase() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeBootFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeBootFile())
         #expect(files.stateMachine.contains("-> AppMachine<AppPhase.Dashboard>"))
     }
 
     @Test("all emitted files parse without errors (App/Boot)")
     func bootFilesParseClean() throws {
-        let emitter = SwiftSyntaxEmitter()
+        let emitter = SwiftSyntaxEmitter(dependencyClient: true)
         let files   = try emitter.emit(file: makeBootFile())
         try emitter.validate(source: files.stateMachine)
         try emitter.validate(source: files.client)
-        try emitter.validate(source: files.dependency)
+        try emitter.validate(source: #require(files.dependency))
     }
 }

@@ -30,7 +30,7 @@ machine BLEBlender
   Scanning      -> stopScan                            -> Off
 
   Connecting    -> connectSuccess                      -> ConnectedIdle
-  Connecting    -> connectFail(error: Error)           -> Error
+  Connecting    -> connectFail(error: any Error)           -> Error
   Connecting    -> cancel                              -> Off
 
   ConnectedIdle -> startBlend(speed: BlendSpeed)       -> Blending

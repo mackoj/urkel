@@ -3,6 +3,16 @@ import SwiftParser
 import SwiftSyntax
 public import UrkelAST
 
+// MARK: - Access level
+
+/// The access level of the generated declarations.
+public enum GeneratedAccessLevel: String, Sendable, Codable {
+    /// Usable from other modules. The context and payload types must then be public too.
+    case `public`
+    /// Usable only in the module that holds the `.urkel` file.
+    case `internal`
+}
+
 // MARK: - SwiftSyntaxEmitter
 
 /// The primary Urkel v2 Swift code emitter.
@@ -18,22 +28,44 @@ public import UrkelAST
 /// try files.stateMachine.write(to: url, atomically: true, encoding: .utf8)
 /// ```
 ///
-/// The emitter holds no state, so one value can be shared across tasks.
+/// The generated code imports only Foundation. Pass `dependencyClient: true` to also register the client with
+/// [swift-dependencies](https://github.com/pointfreeco/swift-dependencies), which the target must then link.
+///
+/// The emitter holds only its options, so one value can be shared across tasks.
 public struct SwiftSyntaxEmitter: Sendable {
-    public init() {}
+    /// Whether to emit the swift-dependencies conformance (`DependencyKey` and `DependencyValues`).
+    public let dependencyClient: Bool
+
+    /// The access level of everything it emits.
+    public let accessLevel: GeneratedAccessLevel
+
+    public init(dependencyClient: Bool = false, accessLevel: GeneratedAccessLevel = .public) {
+        self.dependencyClient = dependencyClient
+        self.accessLevel = accessLevel
+    }
 
     // MARK: - Public API
 
-    /// Emits three source files for the given machine and validates each one.
+    /// Emits the machine and its client, plus the dependency registration when `dependencyClient` is set, and
+    /// validates each file.
     ///
     /// - Throws: `SwiftSyntaxEmitterError` only (typed throws, SE-0413).
     public func emit(file: UrkelFile) throws(SwiftSyntaxEmitterError) -> EmittedFiles {
         let plan = EmitPlan(file)
-        let sm  = emitStateMachineSource(for: plan)
-        let cl  = emitClientSource(for: plan)
-        let dep = emitDependencySource(for: plan)
-        for source in [sm, cl, dep] { try validate(source: source) }
+        let sm  = withAccessLevel(emitStateMachineSource(for: plan))
+        let cl  = withAccessLevel(emitClientSource(for: plan))
+        let dep = dependencyClient ? withAccessLevel(emitDependencySource(for: plan)) : nil
+        for source in [sm, cl, dep].compactMap({ $0 }) { try validate(source: source) }
         return EmittedFiles(stateMachine: sm, client: cl, dependency: dep)
+    }
+
+    /// The emitter writes `public` declarations, one per line; an internal client drops the modifier.
+    private func withAccessLevel(_ source: String) -> String {
+        guard accessLevel == .internal else { return source }
+        return source.split(separator: "\n", omittingEmptySubsequences: false).map { line in
+            let code = line.drop { $0 == " " }
+            return code.hasPrefix("public ") ? line.prefix(line.count - code.count) + code.dropFirst(7) : line
+        }.joined(separator: "\n")
     }
 
     // MARK: - Validation
@@ -57,11 +89,19 @@ public struct SwiftSyntaxEmitter: Sendable {
 
     // MARK: - Imports
 
-    private func emitImportsBlock(for file: EmitPlan) -> String {
-        var names: [String] = ["Dependencies", "Foundation"]
-        let extra = file.imports.map(\.name).filter { !names.contains($0) }
-        names.append(contentsOf: extra)
-        return names.map { "import \($0)" }.joined(separator: "\n")
+    /// A type from an imported module may appear in a public signature, so its import is public: a client may build
+    /// with `InternalImportsByDefault` (SE-0409). An unused public import is a warning, so Foundation is public only
+    /// when the machine names one of its types.
+    private func emitImportsBlock(for file: EmitPlan, dependencies: Bool = false) -> String {
+        var lines: [String] = []
+        if dependencies { lines.append("public import Dependencies") }
+        lines.append(!dependencies && file.usesFoundationTypes ? "public import Foundation" : "import Foundation")
+        // A sub-machine is generated in the same module; the other imports are Swift modules.
+        let skipped = Set(file.subMachineImports.map(\.name) + ["Foundation", "Dependencies"])
+        for name in file.imports.map(\.name) where !skipped.contains(name) {
+            lines.append(dependencies ? "import \(name)" : "public import \(name)")
+        }
+        return lines.joined(separator: "\n")
     }
 
     // MARK: - Phase Namespace (US-5.2)
@@ -120,7 +160,7 @@ public struct SwiftSyntaxEmitter: Sendable {
         return """
         // MARK: - \(machineTN) State Data
 
-        private enum \(enumName): Sendable {
+        enum \(enumName): Sendable {
         \(cases.joined(separator: "\n"))
         }
         """
@@ -143,7 +183,7 @@ public struct SwiftSyntaxEmitter: Sendable {
                 }.joined(separator: ", ")
                 return """
                     /// Available only in the `\(state.name)` phase.
-                    public borrowing var \(param.label): \(param.typeExpr) {
+                    public var \(param.label): \(param.typeExpr) {
                         guard case .\(caseName)(\(patternParts)) = _stateData else {
                             preconditionFailure("Emitter invariant: in \(state.name) phase but _stateData is \\(_stateData)")
                         }
@@ -194,18 +234,18 @@ public struct SwiftSyntaxEmitter: Sendable {
             lines.append("    fileprivate let _stateData: \(sdEnumName)")
         }
         if hasTimerPhases {
-            lines.append("    nonisolated(unsafe) fileprivate var _timerTask: Task<Void, Never>?")
+            lines.append("    fileprivate var _timerTask: Task<Void, Never>?")
         }
         for info in closureInfos {
             lines.append("    fileprivate let \(info.propName): \(info.closureTypeStr(ctx: hasContext ? ctx : nil))")
         }
         for name in actionNames {
-            let prop = actionPropertyName(for: name)
+            let prop = file.actionProperty(name)
             let t    = hasContext ? "@Sendable (\(ctx)) async -> Void" : "@Sendable () async -> Void"
             lines.append("    fileprivate let \(prop): \(t)")
         }
         for name in guardNames {
-            let prop = guardPropertyName(for: name)
+            let prop = file.guardProperty(name)
             let t    = hasContext ? "@Sendable (\(ctx)) async -> Bool" : "@Sendable () async -> Bool"
             lines.append("    fileprivate let \(prop): \(t)")
         }
@@ -220,12 +260,6 @@ public struct SwiftSyntaxEmitter: Sendable {
             lines.append("    fileprivate let _make\(typN): @Sendable () -> \(stateT)")
         }
 
-        // Compound inner state properties (US-5.12)
-        for compound in compoundStates(in: file) {
-            let varN      = stateCaseName(for: compound.name)
-            let innerEnum = innerStateEnumName(for: compound.name, machineName: file.machineName)
-            lines.append("    fileprivate var _\(varN)InnerState: \(innerEnum)?")
-        }
 
         // init
         var initParts: [String] = []
@@ -236,12 +270,12 @@ public struct SwiftSyntaxEmitter: Sendable {
             initParts.append("        \(info.propName): @escaping \(info.closureTypeStr(ctx: hasContext ? ctx : nil))")
         }
         for name in actionNames {
-            let prop = actionPropertyName(for: name)
+            let prop = file.actionProperty(name)
             let t    = hasContext ? "@Sendable (\(ctx)) async -> Void" : "@Sendable () async -> Void"
             initParts.append("        \(prop): @escaping \(t)")
         }
         for name in guardNames {
-            let prop = guardPropertyName(for: name)
+            let prop = file.guardProperty(name)
             let t    = hasContext ? "@Sendable (\(ctx)) async -> Bool" : "@Sendable () async -> Bool"
             initParts.append("        \(prop): @escaping \(t)")
         }
@@ -250,14 +284,8 @@ public struct SwiftSyntaxEmitter: Sendable {
             let varN   = stateCaseName(for: imp.name)
             let stateT = stateEnumTypeName(for: imp.name)
             let typN   = typeName(from: imp.name)
-            initParts.append("        _\(varN)State: \(stateT)? = nil")
+            initParts.append("        _\(varN)State: consuming \(stateT)? = nil")
             initParts.append("        _make\(typN): @escaping @Sendable () -> \(stateT)")
-        }
-        // Compound inner state init params (US-5.12)
-        for compound in compoundStates(in: file) {
-            let varN      = stateCaseName(for: compound.name)
-            let innerEnum = innerStateEnumName(for: compound.name, machineName: file.machineName)
-            initParts.append("        _\(varN)InnerState: \(innerEnum)? = nil")
         }
 
         lines.append("")
@@ -269,11 +297,11 @@ public struct SwiftSyntaxEmitter: Sendable {
         if hasTimerPhases { lines.append("        self._timerTask = _timerTask") }
         for info in closureInfos { lines.append("        self.\(info.propName) = \(info.propName)") }
         for name in actionNames {
-            let p = actionPropertyName(for: name)
+            let p = file.actionProperty(name)
             lines.append("        self.\(p) = \(p)")
         }
         for name in guardNames {
-            let p = guardPropertyName(for: name)
+            let p = file.guardProperty(name)
             lines.append("        self.\(p) = \(p)")
         }
         // Sub-machine assignments (US-5.11)
@@ -282,11 +310,6 @@ public struct SwiftSyntaxEmitter: Sendable {
             let typN = typeName(from: imp.name)
             lines.append("        self._\(varN)State = _\(varN)State")
             lines.append("        self._make\(typN) = _make\(typN)")
-        }
-        // Compound inner state assignments (US-5.12)
-        for compound in compoundStates(in: file) {
-            let varN = stateCaseName(for: compound.name)
-            lines.append("        self._\(varN)InnerState = _\(varN)InnerState")
         }
         lines.append("    }")
 
@@ -306,368 +329,6 @@ public struct SwiftSyntaxEmitter: Sendable {
         return lines.joined(separator: "\n")
     }
 
-    // MARK: - Transition Extensions (US-5.2 + 5.6–5.9)
-
-    func emitTransitionExtensions(for file: EmitPlan) -> String {
-        let machineT = machineTypeName(for: file.machineName)
-        let phaseT   = phaseNamespaceName(for: file.machineName)
-
-        return file.simpleStates.compactMap { state -> String? in
-            guard state.kind != .final else { return nil }
-            let allOut = outgoing(from: state.name, in: file)
-            guard !allOut.isEmpty else { return nil }
-
-            let stateT = typeName(from: state.name)
-            var methods: [String] = []
-
-            // 1. Standard transitions grouped by event name
-            let standard = allOut.filter {
-                guard case .event(_) = $0.event else { return false }
-                return $0.arrow == .standard
-            }
-            var seenEvents = Set<String>()
-            for t in standard {
-                guard case .event(let ev) = t.event else { continue }
-                guard seenEvents.insert(ev.name).inserted else { continue }
-                let group = standard.filter {
-                    guard case .event(let sev) = $0.event else { return false }
-                    return sev.name == ev.name
-                }
-                let hasGuards = group.contains { $0.guard != nil }
-                if hasGuards {
-                    methods.append(emitGuardedMethod(
-                        event: ev.name,
-                        params: ev.params.map { Parameter(label: $0.label, typeExpr: $0.typeExpr) },
-                        group: group, sourceState: state.name, file: file))
-                } else if let t = group.first, let dest = t.destination {
-                    methods.append(emitSimpleMethod(
-                        t: t, sourceState: state.name, event: ev.name,
-                        params: ev.params.map { Parameter(label: $0.label, typeExpr: $0.typeExpr) },
-                        dest: dest.name, file: file))
-                }
-            }
-
-            // 2. Internal in-place transitions (-*> with action, US-5.8)
-            for t in allOut where t.arrow == .`internal` && t.isInPlaceHandler {
-                if case .event(let ev) = t.event {
-                    methods.append(emitInternalInPlaceMethod(
-                        event: ev.name,
-                        params: ev.params.map { Parameter(label: $0.label, typeExpr: $0.typeExpr) },
-                        action: t.action, sourceState: state.name, file: file))
-                }
-            }
-
-            // 3. Always / eventless transitions (US-5.9)
-            let always = allOut.filter { if case .always = $0.event { return true }; return false }
-            if !always.isEmpty {
-                methods.append(emitAlwaysMethod(transitions: always, sourceState: state.name, file: file))
-            }
-
-            // 4. Timer transitions (US-5.10)
-            let timerTransitions = allOut.filter { if case .timer(_) = $0.event { return true }; return false }
-            if !timerTransitions.isEmpty {
-                methods.append(contentsOf: emitTimerMethods(transitions: timerTransitions, sourceState: state.name, file: file))
-            }
-
-            guard !methods.isEmpty else { return nil }
-
-            return """
-            // MARK: - \(machineT)<\(stateT)>
-
-            extension \(machineT) where Phase == \(phaseT).\(stateT) {
-            \(methods.joined(separator: "\n\n"))
-            }
-            """
-        }.joined(separator: "\n\n")
-    }
-
-    // MARK: - Simple transition method (no guards)
-
-    private func emitSimpleMethod(
-        t: TransitionStmt,
-        sourceState: String,
-        event: String,
-        params: [Parameter],
-        dest: String,
-        file: EmitPlan
-    ) -> String {
-        let machineT   = machineTypeName(for: file.machineName)
-        let hasCtx     = file.contextType != nil
-        let resolvedDest = resolveCompoundDest(dest, in: file)
-        let returnT    = "\(machineT)<\(phasePath(for: resolvedDest, in: file))>"
-        let paramSig   = params.map { "\($0.label): \($0.typeExpr)" }.joined(separator: ", ")
-        let callArgs   = params.map(\.label).joined(separator: ", ")
-        let propName   = transitionPropName(for: t, in: file)
-        let doc        = t.docComments.isEmpty
-            ? "    /// Transitions from `\(sourceState)` to `\(dest)`."
-            : t.docComments.map { "    /// \($0.text)" }.joined(separator: "\n")
-
-        var body: [String] = []
-
-        // Cancel timer if this source state has timer transitions (US-5.10)
-        if file.timerStateNames.contains(sourceState) {
-            body.append("        _timerTask?.cancel()")
-        }
-
-        // @exit hooks
-        for a in exitActions(for: sourceState, in: file) {
-            body.append("        await \(actionPropertyName(for: a))(\(hasCtx ? "_context" : ""))")
-        }
-
-        // Fork: instantiate sub-machine (US-5.11)
-        if let fork = t.fork {
-            let typN = typeName(from: fork.machine)
-            let varN = stateCaseName(for: fork.machine)
-            body.append("        let \(varN) = _make\(typN)()")
-        }
-
-        // transition
-        if hasCtx {
-            let callExpr = callArgs.isEmpty ? "_context" : "_context, \(callArgs)"
-            body.append("        let next = try await \(propName)(\(callExpr))")
-        } else if !params.isEmpty {
-            body.append("        try await \(propName)(\(callArgs))")
-        }
-
-        // transition actions
-        let nextOrCtx = hasCtx ? "next" : ""
-        for a in (t.action?.actions ?? []) {
-            body.append("        await \(actionPropertyName(for: a))(\(nextOrCtx))")
-        }
-
-        // @entry hooks
-        for a in entryActions(for: dest, in: file) {
-            body.append("        await \(actionPropertyName(for: a))(\(nextOrCtx))")
-        }
-
-        // return
-        let constructArgs = machineConstructionArgs(destStateName: dest, file: file, indent: 12, forkedMachineName: t.fork?.machine)
-        body.append("        return \(returnT)(\n\(constructArgs)\n        )")
-
-        let throwsKw = hasCtx ? " async throws" : ""
-        return """
-        \(doc)
-            public consuming func \(event)(\(paramSig))\(throwsKw) -> \(returnT) {
-        \(body.joined(separator: "\n"))
-            }
-        """
-    }
-
-    // MARK: - Guarded transition method (US-5.7)
-
-    private func emitGuardedMethod(
-        event: String,
-        params: [Parameter],
-        group: [TransitionStmt],
-        sourceState: String,
-        file: EmitPlan
-    ) -> String {
-        let machineT   = machineTypeName(for: file.machineName)
-        let phaseT     = phaseNamespaceName(for: file.machineName)
-        let stateEnumT = stateEnumTypeName(for: file.machineName)
-        let hasCtx     = file.contextType != nil
-        let paramSig   = params.map { "\($0.label): \($0.typeExpr)" }.joined(separator: ", ")
-        let callArgs   = params.map(\.label).joined(separator: ", ")
-        let throwsKw   = hasCtx ? " async throws" : ""
-        let nextOrCtx  = hasCtx ? "next" : ""
-
-        var branches: [String] = []
-        var hasElse = false
-
-        for t in group {
-            guard let dest = t.destination else { continue }
-            let destT     = typeName(from: dest.name)
-            let destCase  = stateCaseName(for: dest.name)
-            let propName  = transitionPropName(for: t, in: file)
-
-            var branchBody: [String] = []
-            if hasCtx {
-                let callExpr = callArgs.isEmpty ? "_context" : "_context, \(callArgs)"
-                branchBody.append("            let next = try await \(propName)(\(callExpr))")
-            }
-            for a in (t.action?.actions ?? []) {
-                branchBody.append("            await \(actionPropertyName(for: a))(\(nextOrCtx))")
-            }
-            for a in entryActions(for: dest.name, in: file) {
-                branchBody.append("            await \(actionPropertyName(for: a))(\(nextOrCtx))")
-            }
-            let constructArgs = machineConstructionArgs(destStateName: dest.name, file: file, indent: 16)
-            let machineExpr = "\(machineT)<\(phaseT).\(destT)>(\n\(constructArgs)\n            )"
-            branchBody.append("            return .\(destCase)(\(machineExpr))")
-
-            let branchCode = branchBody.joined(separator: "\n")
-
-            switch t.guard {
-            case .none:
-                // Unguarded branch in a guarded group — treat as else
-                branches.append("        } else {\n\(branchCode)")
-                hasElse = true
-            case .named(let n):
-                let pred = "await \(guardPropertyName(for: n))(\(hasCtx ? "_context" : ""))"
-                if branches.isEmpty {
-                    branches.append("        if \(pred) {\n\(branchCode)")
-                } else {
-                    branches.append("        } else if \(pred) {\n\(branchCode)")
-                }
-            case .negated(let n):
-                let pred = "!(await \(guardPropertyName(for: n))(\(hasCtx ? "_context" : "")))"
-                if branches.isEmpty {
-                    branches.append("        if \(pred) {\n\(branchCode)")
-                } else {
-                    branches.append("        } else if \(pred) {\n\(branchCode)")
-                }
-            case .else:
-                branches.append("        } else {\n\(branchCode)")
-                hasElse = true
-            }
-        }
-
-        if !hasElse {
-            // Safety fallback — should not happen in valid machines
-            branches.append("        } else {\n            fatalError(\"Urkel emitter: no guard matched for '\(event)' in '\(sourceState)'\")")
-        }
-
-        let branchStr = branches.joined(separator: "\n") + "\n        }"
-
-        var exitLines: [String] = []
-        // Cancel timer if source state has timer transitions (US-5.10)
-        if file.timerStateNames.contains(sourceState) {
-            exitLines.append("        _timerTask?.cancel()")
-        }
-        for a in exitActions(for: sourceState, in: file) {
-            exitLines.append("        await \(actionPropertyName(for: a))(\(hasCtx ? "_context" : ""))")
-        }
-        let exitBlock = exitLines.isEmpty ? "" : exitLines.joined(separator: "\n") + "\n"
-
-        return """
-            /// Handles `\(event)` — pattern-match the result for each guard branch.
-            public consuming func \(event)(\(paramSig))\(throwsKw) -> \(stateEnumT) {
-        \(exitBlock)\(branchStr)
-            }
-        """
-    }
-
-    // MARK: - Internal in-place method (US-5.8)
-
-    private func emitInternalInPlaceMethod(
-        event: String,
-        params: [Parameter],
-        action: ActionClause?,
-        sourceState: String,
-        file: EmitPlan
-    ) -> String {
-        let hasCtx   = file.contextType != nil
-        let paramSig = params.map { "\($0.label): \($0.typeExpr)" }.joined(separator: ", ")
-        var body: [String] = []
-        for a in (action?.actions ?? []) {
-            body.append("        await \(actionPropertyName(for: a))(\(hasCtx ? "_context" : ""))")
-        }
-        let bodyStr = body.isEmpty ? "        // no-op" : body.joined(separator: "\n")
-        return """
-            /// Handles `\(event)` in-place; machine remains in `\(sourceState)`.
-            public borrowing func \(event)(\(paramSig)) async {
-        \(bodyStr)
-            }
-        """
-    }
-
-    // MARK: - Always / eventless transition (US-5.9)
-
-    private func emitAlwaysMethod(
-        transitions: [TransitionStmt],
-        sourceState: String,
-        file: EmitPlan
-    ) -> String {
-        let machineT   = machineTypeName(for: file.machineName)
-        let phaseT     = phaseNamespaceName(for: file.machineName)
-        let stateEnumT = stateEnumTypeName(for: file.machineName)
-        let hasCtx     = file.contextType != nil
-        let hasGuards  = transitions.contains { $0.guard != nil }
-        let nextOrCtx  = hasCtx ? "next" : ""
-
-        if !hasGuards, let t = transitions.first, let dest = t.destination {
-            // Unconditional always — returns specific phase
-            let destT    = typeName(from: dest.name)
-            let retT     = "\(machineT)<\(phaseT).\(destT)>"
-            let propName = transitionPropName(for: t, in: file)
-            var body: [String] = []
-            if file.timerStateNames.contains(sourceState) {
-                body.append("        _timerTask?.cancel()")
-            }
-            for a in exitActions(for: sourceState, in: file) {
-                body.append("        await \(actionPropertyName(for: a))(\(hasCtx ? "_context" : ""))")
-            }
-            if hasCtx {
-                body.append("        let next = try await \(propName)(_context)")
-            }
-            for a in (t.action?.actions ?? []) {
-                body.append("        await \(actionPropertyName(for: a))(\(nextOrCtx))")
-            }
-            for a in entryActions(for: dest.name, in: file) {
-                body.append("        await \(actionPropertyName(for: a))(\(nextOrCtx))")
-            }
-            let constructArgs = machineConstructionArgs(destStateName: dest.name, file: file, indent: 12)
-            body.append("        return \(retT)(\n\(constructArgs)\n        )")
-            let throwsKw = hasCtx ? " async throws" : ""
-            return """
-                /// Automatically transitions from `\(sourceState)` — call immediately after entering this phase.
-                public consuming func autoTransition()\(throwsKw) -> \(retT) {
-            \(body.joined(separator: "\n"))
-                }
-            """
-        } else {
-            // Guarded always — returns combined state enum
-            var branches: [String] = []
-            var hasElse = false
-            for t in transitions {
-                guard let dest = t.destination else { continue }
-                let destT    = typeName(from: dest.name)
-                let destCase = stateCaseName(for: dest.name)
-                let propName = transitionPropName(for: t, in: file)
-                var bBody: [String] = []
-                if hasCtx {
-                    bBody.append("            let next = try await \(propName)(_context)")
-                }
-                for a in (t.action?.actions ?? []) {
-                    bBody.append("            await \(actionPropertyName(for: a))(\(nextOrCtx))")
-                }
-                for a in entryActions(for: dest.name, in: file) {
-                    bBody.append("            await \(actionPropertyName(for: a))(\(nextOrCtx))")
-                }
-                let constructArgs = machineConstructionArgs(destStateName: dest.name, file: file, indent: 16)
-                let machineExpr = "\(machineT)<\(phaseT).\(destT)>(\n\(constructArgs)\n            )"
-                bBody.append("            return .\(destCase)(\(machineExpr))")
-                let branchCode = bBody.joined(separator: "\n")
-                switch t.guard {
-                case .none, .else:
-                    branches.append("        } else {\n\(branchCode)")
-                    hasElse = true
-                case .named(let n):
-                    let pred = "await \(guardPropertyName(for: n))(\(hasCtx ? "_context" : ""))"
-                    branches.append(branches.isEmpty
-                        ? "        if \(pred) {\n\(branchCode)"
-                        : "        } else if \(pred) {\n\(branchCode)")
-                case .negated(let n):
-                    let pred = "!(await \(guardPropertyName(for: n))(\(hasCtx ? "_context" : "")))"
-                    branches.append(branches.isEmpty
-                        ? "        if \(pred) {\n\(branchCode)"
-                        : "        } else if \(pred) {\n\(branchCode)")
-                }
-            }
-            if !hasElse {
-                branches.append("        } else {\n            fatalError(\"Urkel: no always guard matched in '\(sourceState)'\")")
-            }
-            let branchStr = branches.joined(separator: "\n") + "\n        }"
-            let throwsKw = hasCtx ? " async throws" : ""
-            return """
-                /// Evaluates `always` guards and transitions automatically.
-                public consuming func autoTransition()\(throwsKw) -> \(stateEnumT) {
-            \(branchStr)
-                }
-            """
-        }
-    }
-
     // MARK: - Combined State Enum
 
     func emitStateEnum(for file: EmitPlan) -> String {
@@ -675,7 +336,6 @@ public struct SwiftSyntaxEmitter: Sendable {
         let enumName   = stateEnumTypeName(for: file.machineName)
         let machineT   = machineTypeName(for: file.machineName)
         let phaseT     = phaseNamespaceName(for: file.machineName)
-        let hasContext = file.contextType != nil
 
         let cases = file.states.map { stateDecl -> String in
             switch stateDecl {
@@ -708,7 +368,7 @@ public struct SwiftSyntaxEmitter: Sendable {
 
         /// Runtime-erasure wrapper over all \(machineTN) phases.
         /// Use when the current phase is not statically known.
-        public enum \(enumName): ~Copyable {
+        public enum \(enumName): ~Copyable, Sendable {
         \(cases)\(initDecl)
         }
         """
@@ -723,8 +383,10 @@ public struct SwiftSyntaxEmitter: Sendable {
                     public borrowing func with\(tn)<R>(
                         _ body: (borrowing \(mt)) throws -> R
                     ) rethrows -> R? {
-                        guard case .\(c)(let m) = self else { return nil }
-                        return try body(m)
+                        switch self {
+                        case .\(c)(let m): return try body(m)
+                        default: return nil
+                        }
                     }
                 """
             case .compound(let compound):
@@ -735,87 +397,21 @@ public struct SwiftSyntaxEmitter: Sendable {
                     public borrowing func with\(tn)<R>(
                         _ body: (borrowing \(innerEnumN)) throws -> R
                     ) rethrows -> R? {
-                        guard case .\(c)(let m) = self else { return nil }
-                        return try body(m)
+                        switch self {
+                        case .\(c)(let m): return try body(m)
+                        default: return nil
+                        }
                     }
                 """
             }
         }.joined(separator: "\n\n")
-
-        // Only unguarded events get delegating methods on the combined state
-        let delegatingMethods = allTransitionClosureInfos(in: file)
-            .filter { info in
-                // Only include if this event is unguarded from at least one source in top-level transitions
-                file.topLevelEventPropNames.contains(info.propName)
-            }
-            .map { info -> String in
-                let paramSig  = info.params.map { "\($0.label): \($0.typeExpr)" }.joined(separator: ", ")
-                let callArgs  = info.params.map { "\($0.label): \($0.label)" }.joined(separator: ", ")
-                let switchCases = file.states.map { stateDecl -> String in
-                    switch stateDecl {
-                    case .compound(let compound):
-                        let c_ = stateCaseName(for: compound.name)
-                        return "        case .\(c_)(let m): return .\(c_)(m)"
-                    case .simple(let s):
-                        let c_ = stateCaseName(for: s.name)
-                        let t  = outgoing(from: s.name, in: file).first { t in
-                            guard case .event(let ev) = t.event else { return false }
-                            return ev.name == info.event && t.arrow == .standard && t.guard == nil
-                        }
-                        if let t, let dest = t.destination {
-                            // Check if destination is a compound state
-                            if let compound = file.compoundStatesByName[dest.name] {
-                                let innerEnumN = innerStateEnumName(for: compound.name, machineName: file.machineName)
-                                let dc = stateCaseName(for: compound.name)
-                                let initChild = compound.children.first(where: { $0.kind == .`init` }) ?? compound.children.first
-                                if let child = initChild {
-                                    let childCaseName = stateCaseName(for: child.name)
-                                    let call = callArgs.isEmpty
-                                        ? "try await m.\(info.event)()"
-                                        : "try await m.\(info.event)(\(callArgs))"
-                                    return "        case .\(c_)(let m): return .\(dc)(\(innerEnumN).\(childCaseName)(\(call)))"
-                                } else {
-                                    return "        case .\(c_)(let m): return .\(c_)(m)"
-                                }
-                            } else {
-                                let dc   = stateCaseName(for: dest.name)
-                                let call = callArgs.isEmpty
-                                    ? "try await m.\(info.event)()"
-                                    : "try await m.\(info.event)(\(callArgs))"
-                                return "        case .\(c_)(let m): return .\(dc)(\(call))"
-                            }
-                        } else {
-                            return "        case .\(c_)(let m): return .\(c_)(m)"
-                        }
-                    }
-                }.joined(separator: "\n")
-
-                if hasContext {
-                    return """
-                        /// Attempts `\(info.event)` from the current state. No-ops in states where it is not defined.
-                        public consuming func \(info.event)(\(paramSig)) async throws -> \(enumName) {
-                            switch consume self {
-                    \(switchCases)
-                            }
-                        }
-                    """
-                } else {
-                    return """
-                        public consuming func \(info.event)(\(paramSig)) -> \(enumName) {
-                            switch consume self {
-                    \(switchCases)
-                            }
-                        }
-                    """
-                }
-            }.joined(separator: "\n\n")
 
         let ext = """
         extension \(enumName) {
 
         \(accessors)
 
-        \(delegatingMethods)
+        \(emitStateEnumEvents(for: file))
         }
         """
 
@@ -912,126 +508,63 @@ public struct SwiftSyntaxEmitter: Sendable {
     func emitClientStruct(for file: EmitPlan) -> String {
         let clientN    = clientTypeName(for: file.machineName)
         let machineTN  = typeName(from: file.machineName)
-        let machineT   = machineTypeName(for: file.machineName)
-        let phaseT     = phaseNamespaceName(for: file.machineName)
-        let runtimeN   = runtimeTypeName(for: file.machineName)
         let initState  = file.initState?.name ?? "Initial"
-        let initTN     = typeName(from: initState)
-        let hasContext = file.contextType != nil
-        let ctx        = file.contextType ?? "Void"
         let initParams = file.initState?.params ?? []
-        let infos      = allTransitionClosureInfos(in: file)
-        let actionNames = uniqueActionNames(in: file)
-        let guardNames  = uniqueGuardNames(in: file)
-        let sdStates    = statesWithData(in: file)
-        let hasSD       = !sdStates.isEmpty
-        let keyName    = dependencyKeyName(for: file.machineName)
+        let labels     = initParams.map(\.label)
+        let machines   = file.subMachineImports.map(\.name)
+        let retT       = "\(machineTypeName(for: file.machineName))<\(phasePath(for: initState, in: file))>"
 
-        let pTypes  = initParams.map(\.typeExpr).joined(separator: ", ")
-        let retT    = "\(machineT)<\(phaseT).\(initTN)>"
-        let subImports = subMachineImports(in: file)
-        let factoryT: String
-        if subImports.isEmpty {
-            if pTypes.isEmpty {
-                factoryT = "@Sendable () -> \(retT)"
-            } else {
-                factoryT = "@Sendable (\(pTypes)) -> \(retT)"
-            }
-        } else {
-            var paramParts: [String] = []
-            if !pTypes.isEmpty { paramParts.append(pTypes) }
-            for imp in subImports {
-                let stateT = stateEnumTypeName(for: imp.name)
-                paramParts.append("@Sendable () -> \(stateT)")
-            }
-            factoryT = "@Sendable (\(paramParts.joined(separator: ", "))) -> \(retT)"
-        }
+        let inputs = initParams.map(\.typeExpr)
+            + machines.map { "@escaping @Sendable () -> \(stateEnumTypeName(for: $0))" }
+        let factoryT = "@Sendable (\(inputs.joined(separator: ", "))) -> \(retT)"
+        let names = labels + machines.map { "make\(typeName(from: $0))" }
+        let header = names.isEmpty ? "" : " \(names.joined(separator: ", ")) in"
 
-        var noopProps: [String] = []
-        if hasContext {
-            for info in infos {
-                let count   = info.params.count
-                let ignores = count == 0 ? "ctx, _ in ctx" : "ctx, " + (0..<count).map { _ in "_" }.joined(separator: ", ") + " in ctx"
-                noopProps.append("            \(info.propName): { \(ignores) }")
+        /// Builds the machine in its initial phase, taking each closure from `value`.
+        func machine(context: String, value: (String, String) -> String) -> String {
+            var arguments: [String] = []
+            if file.contextType != nil { arguments.append("_context: \(context)") }
+            if !file.statesWithData.isEmpty {
+                arguments.append("_stateData: \(stateDataValue(initState, params: initParams))")
             }
-        } else {
-            for info in infos {
-                noopProps.append("            \(info.propName): { }")
+            for info in file.closureInfos {
+                let count = info.params.count
+                let ignored = Array(repeating: "_", count: count)
+                let noop: String
+                if file.contextType != nil {
+                    noop = "{ \((["context"] + ignored).joined(separator: ", ")) in context }"
+                } else {
+                    noop = count == 0 ? "{}" : "{ \(ignored.joined(separator: ", ")) in }"
+                }
+                arguments.append("\(info.propName): \(value(info.runtimePropName, noop))")
             }
-        }
-        for name in actionNames {
-            let prop = actionPropertyName(for: name)
-            noopProps.append("            \(prop): { \(hasContext ? "_ in" : "_ in") }")
-        }
-        for name in guardNames {
-            let prop = guardPropertyName(for: name)
-            noopProps.append("            \(prop): { \(hasContext ? "_ in " : "")false }")
-        }
-        for imp in subImports {
-            let varN = stateCaseName(for: imp.name)
-            let typN = typeName(from: imp.name)
-            noopProps.append("            _\(varN)State: nil")
-            noopProps.append("            _make\(typN): make\(typN)")
-        }
-        for compound in compoundStates(in: file) {
-            let varN = stateCaseName(for: compound.name)
-            noopProps.append("            _\(varN)InnerState: nil")
+            let ignoresContext = file.contextType == nil ? "" : "_ in "
+            for name in file.actionNames {
+                let noop = ignoresContext.isEmpty ? "{}" : "{ _ in }"
+                arguments.append("\(file.actionProperty(name)): \(value(variableName(from: typeName(from: name) + "Action"), noop))")
+            }
+            for name in file.guardNames {
+                let noop = "{ \(ignoresContext)false }"
+                arguments.append("\(file.guardProperty(name)): \(value(variableName(from: typeName(from: name) + "Guard"), noop))")
+            }
+            for name in machines {
+                arguments.append("_make\(typeName(from: name)): make\(typeName(from: name))")
+            }
+            return """
+                \(retT)(
+                \(arguments.map { "                \($0)" }.joined(separator: ",\n"))
+                            )
+                """
         }
 
-        let noopIgnoreBase  = initParams.isEmpty ? "" : "_"
-        let noopIgnoreParts = ([noopIgnoreBase].filter { !$0.isEmpty } + subImports.map { "make\(typeName(from: $0.name))" }).filter { !$0.isEmpty }
-        let noopIgnore: String = noopIgnoreParts.isEmpty ? "" : "\(noopIgnoreParts.joined(separator: ", ")) in\n            "
-        let noopCtxLine = hasContext ? "let _ctx = \(ctx)()\n            " : ""
-        let noopCtxArg  = hasContext ? "            _context: _ctx,\n" : ""
-        let noopSDLine  = hasSD ? "            _stateData: .none,\n" : ""
-        let noopPropsStr = noopProps.isEmpty ? "" : "\n" + noopProps.joined(separator: ",\n") + "\n        "
-        let noopMachine = "\(retT)(\n\(noopCtxArg)\(noopSDLine)\(noopPropsStr.isEmpty ? "        " : noopPropsStr))"
-
-        // fromRuntime
-        let fromRuntimePNames = initParams.map(\.label).joined(separator: ", ")
-        let fromRuntimePartsAll = (fromRuntimePNames.isEmpty ? [] : [fromRuntimePNames]) + subImports.map { "make\(typeName(from: $0.name))" }
-        let fromRuntimeSig    = fromRuntimePartsAll.isEmpty ? "" : "\(fromRuntimePartsAll.joined(separator: ", ")) in\n            "
-        let fromRuntimeCtx    = hasContext ? "let context = runtime.initialContext(\(fromRuntimePNames))\n            " : ""
-        var fromRuntimeForwards: [String] = []
-        if hasContext { fromRuntimeForwards.append("                _context: context") }
-        if hasSD      { fromRuntimeForwards.append("                _stateData: .none") }
-        for info in infos {
-            fromRuntimeForwards.append("                \(info.propName): runtime.\(info.runtimePropName)")
-        }
-        for name in actionNames {
-            let prop  = actionPropertyName(for: name)
-            let alias = typeName(from: name) + "Action"
-            let rProp = variableName(from: alias)
-            fromRuntimeForwards.append("                \(prop): runtime.\(rProp)")
-        }
-        for name in guardNames {
-            let prop  = guardPropertyName(for: name)
-            let alias = typeName(from: name) + "Guard"
-            let rProp = variableName(from: alias)
-            fromRuntimeForwards.append("                \(prop): runtime.\(rProp)")
-        }
-        for imp in subImports {
-            let varN = stateCaseName(for: imp.name)
-            let typN = typeName(from: imp.name)
-            fromRuntimeForwards.append("                _\(varN)State: nil")
-            fromRuntimeForwards.append("                _make\(typN): make\(typN)")
-        }
-        for compound in compoundStates(in: file) {
-            let varN = stateCaseName(for: compound.name)
-            fromRuntimeForwards.append("                _\(varN)InnerState: nil")
-        }
-        let fromRuntimeMachine = fromRuntimeForwards.isEmpty
-            ? (hasContext ? "\(retT)(\n                _context: context\n            )" : "\(retT)()")
-            : "\(retT)(\n\(fromRuntimeForwards.joined(separator: ",\n"))\n            )"
+        let noopDeclaration = file.contextType.map {
+            "func noop(context: @escaping @Sendable () -> \($0)) -> Self"
+        } ?? "var noop: Self"
 
         return """
         // MARK: - \(machineTN) Client
 
-        /// Dependency client for constructing \(machineTN) state machines.
-        ///
-        /// Inject a live implementation via `DependencyValues.\(keyName)`;
-        /// swap in `.noop` or `.fromRuntime(_:)` in tests.
-        @DependencyClient
+        /// Constructs \(machineTN) state machines. Build a live one with `.fromRuntime(_:)`; use `.noop` in tests.
         public struct \(clientN): Sendable {
             public var makeObserver: \(factoryT)
 
@@ -1041,15 +574,17 @@ public struct SwiftSyntaxEmitter: Sendable {
         }
 
         extension \(clientN) {
-            /// No-op client whose transitions are identity operations.
-            public static var noop: Self {
-                Self { \(noopIgnore)\(noopCtxLine)\(noopMachine)
+            /// A client whose transitions only change the phase: no effects, every guard is false.
+            public static \(noopDeclaration) {
+                Self {\(header)
+                    \(machine(context: "context()") { _, noop in noop })
                 }
             }
 
             /// Assembles a live client from explicitly provided transition closures.
-            public static func fromRuntime(_ runtime: \(runtimeN)) -> Self {
-                Self { \(fromRuntimeSig)\(fromRuntimeCtx)\(fromRuntimeMachine)
+            public static func fromRuntime(_ runtime: \(runtimeTypeName(for: file.machineName))) -> Self {
+                Self {\(header)
+                    \(machine(context: "runtime.initialContext(\(labels.joined(separator: ", ")))") { name, _ in "runtime.\(name)" })
                 }
             }
         }
@@ -1061,12 +596,14 @@ public struct SwiftSyntaxEmitter: Sendable {
     func emitDependencyConformance(for file: EmitPlan) -> String {
         let clientN = clientTypeName(for: file.machineName)
         let keyName = dependencyKeyName(for: file.machineName)
+        // swift-dependencies needs a value without arguments, so here the context must have an `init()`.
+        let noop = file.contextType.map { ".noop(context: { \($0)() })" } ?? ".noop"
         return """
         // MARK: - \(typeName(from: file.machineName)) Dependency
 
         extension \(clientN): DependencyKey {
-            public static var testValue:    Self { .noop }
-            public static var previewValue: Self { .noop }
+            public static var testValue:    Self { \(noop) }
+            public static var previewValue: Self { \(noop) }
             public static var liveValue:    Self { .makeLive() }
         }
 
@@ -1101,8 +638,6 @@ public struct SwiftSyntaxEmitter: Sendable {
             emitTransitionExtensions(for: file),
             ""
         ]
-        let compoundExtensions = emitCompoundTransitionExtensions(for: file)
-        if !compoundExtensions.isEmpty { parts += [compoundExtensions, ""] }
         let dataAccessors = emitStateDataAccessors(for: file)
         if !dataAccessors.isEmpty { parts += [dataAccessors, ""] }
         parts.append(emitStateEnum(for: file))
@@ -1126,7 +661,7 @@ public struct SwiftSyntaxEmitter: Sendable {
     private func emitDependencySource(for file: EmitPlan) -> String {
         let parts: [String] = [
             fileHeader(for: file),
-            emitImportsBlock(for: file),
+            emitImportsBlock(for: file, dependencies: true),
             "",
             emitDependencyConformance(for: file)
         ]
@@ -1171,14 +706,6 @@ public struct SwiftSyntaxEmitter: Sendable {
         file.closureInfos
     }
 
-    private func transitionPropName(for t: TransitionStmt, in file: EmitPlan) -> String {
-        file.transitionPropName(for: t)
-    }
-
-    private func outgoing(from state: String, in file: EmitPlan) -> [TransitionStmt] {
-        file.outgoing[state] ?? []
-    }
-
     // MARK: - State data helpers (US-5.4/5.5)
 
     func statesWithData(in file: EmitPlan) -> [SimpleStateDecl] {
@@ -1207,76 +734,6 @@ public struct SwiftSyntaxEmitter: Sendable {
         file.guardNames
     }
 
-    private func entryActions(for stateName: String, in file: EmitPlan) -> [String] {
-        file.entryActions[stateName] ?? []
-    }
-
-    private func exitActions(for stateName: String, in file: EmitPlan) -> [String] {
-        file.exitActions[stateName] ?? []
-    }
-
-    // MARK: - Machine construction helper
-
-    private func machineConstructionArgs(
-        destStateName: String,
-        file: EmitPlan,
-        indent: Int = 12,
-        forkedMachineName: String? = nil
-    ) -> String {
-        let pad    = String(repeating: " ", count: indent)
-        let hasCtx = file.contextType != nil
-        let sdStates = statesWithData(in: file)
-        var args: [String] = []
-
-        if hasCtx { args.append("\(pad)_context: next") }
-
-        if !sdStates.isEmpty {
-            if let destState = file.simpleStatesByName[destStateName],
-               !destState.params.isEmpty {
-                let cn     = stateDataCaseName(for: destStateName)
-                let fields = destState.params.map { "\($0.label): \($0.label)" }.joined(separator: ", ")
-                args.append("\(pad)_stateData: .\(cn)(\(fields))")
-            } else {
-                args.append("\(pad)_stateData: .none")
-            }
-        }
-
-        for info in allTransitionClosureInfos(in: file) {
-            args.append("\(pad)\(info.propName): \(info.propName)")
-        }
-        for name in uniqueActionNames(in: file) {
-            let p = actionPropertyName(for: name)
-            args.append("\(pad)\(p): \(p)")
-        }
-        for name in uniqueGuardNames(in: file) {
-            let p = guardPropertyName(for: name)
-            args.append("\(pad)\(p): \(p)")
-        }
-        if hasTimers(in: file) {
-            args.append("\(pad)_timerTask: nil")
-        }
-
-        // Sub-machine args (US-5.11)
-        for imp in subMachineImports(in: file) {
-            let typN = typeName(from: imp.name)
-            let varN = stateCaseName(for: imp.name)
-            if forkedMachineName == imp.name {
-                args.append("\(pad)_\(varN)State: \(varN)")
-            } else {
-                args.append("\(pad)_\(varN)State: _\(varN)State")
-            }
-            args.append("\(pad)_make\(typN): _make\(typN)")
-        }
-
-        // Compound inner state args (US-5.12)
-        for compound in compoundStates(in: file) {
-            let varN = stateCaseName(for: compound.name)
-            args.append("\(pad)_\(varN)InnerState: _\(varN)InnerState")
-        }
-
-        return args.joined(separator: ",\n")
-    }
-
     // MARK: - Timer helpers (US-5.10)
 
     func statesWithTimers(in file: EmitPlan) -> [SimpleStateDecl] {
@@ -1291,74 +748,6 @@ public struct SwiftSyntaxEmitter: Sendable {
         !statesWithTimers(in: file).isEmpty
     }
 
-    private func emitTimerMethods(
-        transitions: [TransitionStmt],
-        sourceState: String,
-        file: EmitPlan
-    ) -> [String] {
-        let machineT = machineTypeName(for: file.machineName)
-        let phaseT   = phaseNamespaceName(for: file.machineName)
-        let stateT   = typeName(from: sourceState)
-        let hasCtx   = file.contextType != nil
-        let nextOrCtx = hasCtx ? "next" : ""
-        var result: [String] = []
-
-        // startTimer(onFire:) — one per source phase (uses first timer's duration)
-        if let first = transitions.first, case .timer(let td) = first.event, let firstDest = first.destination {
-            let secs    = td.duration.seconds
-            let secsLit = secs == Double(Int(secs)) ? "\(Int(secs))" : "\(secs)"
-            result.append("""
-                /// Starts the \(secsLit)-second timer for `\(sourceState) → \(firstDest.name)`.
-                /// Call immediately after entering `\(sourceState)`. The machine is consumed
-                /// by the returned value — do not use `self` after calling this.
-                public consuming func startTimer(
-                    onFire: @escaping @Sendable (consuming \(machineT)<\(phaseT).\(stateT)>) async -> Void
-                ) -> \(machineT)<\(phaseT).\(stateT)> {
-                    var m = self
-                    m._timerTask = Task {
-                        try? await Task.sleep(for: .seconds(\(secsLit)))
-                        guard !Task.isCancelled else { return }
-                        await onFire(consume m)
-                    }
-                    return m
-                }
-            """)
-        }
-
-        // to<Dest>() consuming method for each timer destination
-        for t in transitions {
-            guard case .timer(_) = t.event, let dest = t.destination else { continue }
-            let destT    = typeName(from: dest.name)
-            let retT     = "\(machineT)<\(phaseT).\(destT)>"
-            let propName = "_timerTo\(destT)"
-            var body: [String] = []
-            body.append("        _timerTask?.cancel()")
-            for a in exitActions(for: sourceState, in: file) {
-                body.append("        await \(actionPropertyName(for: a))(\(hasCtx ? "_context" : ""))")
-            }
-            if hasCtx {
-                body.append("        let next = try await \(propName)(_context)")
-            }
-            for a in (t.action?.actions ?? []) {
-                body.append("        await \(actionPropertyName(for: a))(\(nextOrCtx))")
-            }
-            for a in entryActions(for: dest.name, in: file) {
-                body.append("        await \(actionPropertyName(for: a))(\(nextOrCtx))")
-            }
-            let constructArgs = machineConstructionArgs(destStateName: dest.name, file: file, indent: 12)
-            body.append("        return \(retT)(\n\(constructArgs)\n        )")
-            let throwsKw = hasCtx ? " async throws" : ""
-            result.append("""
-                /// Performs the timer-fired transition `\(sourceState) → \(dest.name)`.
-                /// Called inside the `onFire` callback supplied to `startTimer(onFire:)`.
-                public consuming func to\(destT)()\(throwsKw) -> \(retT) {
-            \(body.joined(separator: "\n"))
-                }
-            """)
-        }
-        return result
-    }
-
     // MARK: - Sub-machine helpers (US-5.11)
 
     private func subMachineImports(in file: EmitPlan) -> [ImportDecl] {
@@ -1371,19 +760,11 @@ public struct SwiftSyntaxEmitter: Sendable {
         file.compoundStates
     }
 
-    private func innerStateEnumName(for compoundName: String, machineName: String) -> String {
+    func innerStateEnumName(for compoundName: String, machineName: String) -> String {
         "\(typeName(from: machineName))\(typeName(from: compoundName))State"
     }
 
-    private func resolveCompoundDest(_ destName: String, in file: EmitPlan) -> String {
-        if let compound = file.compoundStatesByName[destName] {
-            let initChild = compound.children.first(where: { $0.kind == .`init` }) ?? compound.children.first
-            if let child = initChild { return "\(destName).\(child.name)" }
-        }
-        return destName
-    }
-
-    private func phasePath(for stateName: String, in file: EmitPlan) -> String {
+    func phasePath(for stateName: String, in file: EmitPlan) -> String {
         let parts = stateName.components(separatedBy: ".").map { typeName(from: $0) }
         return "\(phaseNamespaceName(for: file.machineName)).\(parts.joined(separator: "."))"
     }
@@ -1406,248 +787,13 @@ public struct SwiftSyntaxEmitter: Sendable {
             return """
             // MARK: - \(machineTN) \(compoundTN) Inner State
 
-            public enum \(enumName): ~Copyable {
+            public enum \(enumName): ~Copyable, Sendable {
             \(cases)
             }
             """
         }.joined(separator: "\n\n")
     }
 
-    private func emitCompoundTransitionExtensions(for file: EmitPlan) -> String {
-        let compounds = compoundStates(in: file)
-        guard !compounds.isEmpty else { return "" }
-        let machineT = machineTypeName(for: file.machineName)
-        let phaseT   = phaseNamespaceName(for: file.machineName)
-        let hasCtx   = file.contextType != nil
-
-        var extensions: [String] = []
-
-        for compound in compounds {
-            let compoundTN = typeName(from: compound.name)
-
-            for child in compound.children {
-                guard child.kind != .final else { continue }
-                let childTN     = typeName(from: child.name)
-                let sourcePhase = "\(phaseT).\(compoundTN).\(childTN)"
-
-                var methods: [String] = []
-
-                // Inner transitions from this child
-                for t in compound.innerTransitions {
-                    guard case .state(let ref) = t.source else { continue }
-                    guard ref.name == "\(compound.name).\(child.name)" || ref.name == child.name else { continue }
-                    guard case .event(let ev) = t.event, t.arrow == .standard, let dest = t.destination else { continue }
-
-                    let resolvedDest = resolveCompoundDest(dest.name, in: file)
-                    let returnT      = "\(machineT)<\(phasePath(for: resolvedDest, in: file))>"
-                    let propName     = transitionPropName(for: t, in: file)
-                    let paramSig     = ev.params.map { "\($0.label): \($0.typeExpr)" }.joined(separator: ", ")
-                    let callArgs     = ev.params.map(\.label).joined(separator: ", ")
-
-                    var body: [String] = []
-                    if hasCtx {
-                        let callExpr = callArgs.isEmpty ? "_context" : "_context, \(callArgs)"
-                        body.append("        let next = try await \(propName)(\(callExpr))")
-                    } else if !ev.params.isEmpty {
-                        body.append("        try await \(propName)(\(callArgs))")
-                    }
-                    let constructArgs = machineConstructionArgs(destStateName: dest.name, file: file, indent: 12)
-                    body.append("        return \(returnT)(\n\(constructArgs)\n        )")
-
-                    let throwsKw = hasCtx ? " async throws" : ""
-                    methods.append("""
-                        /// Transitions from `\(compound.name).\(child.name)` to `\(dest.name)`.
-                        public consuming func \(ev.name)(\(paramSig))\(throwsKw) -> \(returnT) {
-                    \(body.joined(separator: "\n"))
-                        }
-                    """)
-                }
-
-                // Outer compound transitions: from compound source to outside
-                let outerTransitions = outgoing(from: compound.name, in: file)
-
-                for t in outerTransitions {
-                    guard case .event(let ev) = t.event, t.arrow == .standard, let dest = t.destination else { continue }
-
-                    let resolvedDest = resolveCompoundDest(dest.name, in: file)
-                    let returnT      = "\(machineT)<\(phasePath(for: resolvedDest, in: file))>"
-                    let propName     = transitionPropName(for: t, in: file)
-                    let paramSig     = ev.params.map { "\($0.label): \($0.typeExpr)" }.joined(separator: ", ")
-                    let callArgs     = ev.params.map(\.label).joined(separator: ", ")
-
-                    var body: [String] = []
-                    if hasCtx {
-                        let callExpr = callArgs.isEmpty ? "_context" : "_context, \(callArgs)"
-                        body.append("        let next = try await \(propName)(\(callExpr))")
-                    } else if !ev.params.isEmpty {
-                        body.append("        try await \(propName)(\(callArgs))")
-                    }
-                    let constructArgs = machineConstructionArgs(destStateName: dest.name, file: file, indent: 12)
-                    body.append("        return \(returnT)(\n\(constructArgs)\n        )")
-
-                    let throwsKw = hasCtx ? " async throws" : ""
-                    methods.append("""
-                        /// Transitions from `\(compound.name)` to `\(dest.name)`.
-                        public consuming func \(ev.name)(\(paramSig))\(throwsKw) -> \(returnT) {
-                    \(body.joined(separator: "\n"))
-                        }
-                    """)
-                }
-
-                guard !methods.isEmpty else { continue }
-
-                extensions.append("""
-                // MARK: - \(machineT)<\(compoundTN).\(childTN)>
-
-                extension \(machineT) where Phase == \(sourcePhase) {
-                \(methods.joined(separator: "\n\n"))
-                }
-                """)
-            }
-        }
-
-        return extensions.joined(separator: "\n\n")
-    }
-
-    private func reactiveMachineConstructionArgs(
-        destStateName: String,
-        file: EmitPlan,
-        indent: Int = 12
-    ) -> String {
-        let pad      = String(repeating: " ", count: indent)
-        let hasCtx   = file.contextType != nil
-        let sdStates = statesWithData(in: file)
-        var args: [String] = []
-        if hasCtx { args.append("\(pad)_context: m._context") }
-        if !sdStates.isEmpty { args.append("\(pad)_stateData: .none") }
-        for info in allTransitionClosureInfos(in: file) {
-            args.append("\(pad)\(info.propName): m.\(info.propName)")
-        }
-        for name in uniqueActionNames(in: file) {
-            let p = actionPropertyName(for: name)
-            args.append("\(pad)\(p): m.\(p)")
-        }
-        for name in uniqueGuardNames(in: file) {
-            let p = guardPropertyName(for: name)
-            args.append("\(pad)\(p): m.\(p)")
-        }
-        if hasTimers(in: file) { args.append("\(pad)_timerTask: nil") }
-        for imp in subMachineImports(in: file) {
-            let typN = typeName(from: imp.name)
-            let varN = stateCaseName(for: imp.name)
-            args.append("\(pad)_\(varN)State: m._\(varN)State")
-            args.append("\(pad)_make\(typN): m._make\(typN)")
-        }
-        for compound in compoundStates(in: file) {
-            let varN = stateCaseName(for: compound.name)
-            args.append("\(pad)_\(varN)InnerState: m._\(varN)InnerState")
-        }
-        return args.joined(separator: ",\n")
-    }
-
-    private func emitReactiveExtension(for file: EmitPlan) -> String {
-        let reactives = file.reactiveStmts
-        guard !reactives.isEmpty else { return "" }
-
-        let enumName   = stateEnumTypeName(for: file.machineName)
-        let machineT   = machineTypeName(for: file.machineName)
-        let hasCtx     = file.contextType != nil
-
-        var methods: [String] = []
-
-        for r in reactives {
-            guard case .machine(let sourceMachineName) = r.source.target else { continue }
-
-            let reactiveStatePart: String
-            switch r.source.state {
-            case .named(let n): reactiveStatePart = typeName(from: n)
-            case .`init`:       reactiveStatePart = "Init"
-            case .final:        reactiveStatePart = "Final"
-            case .any:          reactiveStatePart = "Any"
-            }
-            let methodName = "on\(typeName(from: sourceMachineName))\(reactiveStatePart)"
-
-            if r.arrow == .internal {
-                // Borrowing in-place handler
-                var cases: [String] = []
-                for stateDecl in file.states {
-                    guard case .simple(let s) = stateDecl else { continue }
-                    guard s.kind != .final else { continue }
-                    guard r.ownState == nil || r.ownState == s.name else { continue }
-                    let cn = stateCaseName(for: s.name)
-                    let actionCalls = (r.action?.actions ?? []).map { a -> String in
-                        "await m.\(actionPropertyName(for: a))(\(hasCtx ? "m._context" : ""))"
-                    }.joined(separator: "; ")
-                    cases.append("        case .\(cn)(let m): \(actionCalls)")
-                }
-                let switchBody = cases.isEmpty ? "        default: break" : cases.joined(separator: "\n") + "\n        default: break"
-                methods.append("""
-                    public borrowing func \(methodName)() async {
-                        switch self {
-                \(switchBody)
-                        }
-                    }
-                """)
-            } else {
-                // Consuming transition
-                let destName = r.destination?.name ?? ""
-                let resolvedDest = resolveCompoundDest(destName, in: file)
-                let returnT = enumName
-
-                var switchCases: [String] = []
-                for stateDecl in file.states {
-                    switch stateDecl {
-                    case .compound(let compound):
-                        let cn = stateCaseName(for: compound.name)
-                        switchCases.append("        case .\(cn)(let m): return .\(cn)(m)")
-                    case .simple(let s):
-                        let cn = stateCaseName(for: s.name)
-                        let shouldTransition = (r.ownState == nil || r.ownState == s.name) && s.kind != .final
-                        if shouldTransition && !destName.isEmpty {
-                            let destCaseName = stateCaseName(for: resolvedDest.components(separatedBy: ".").last ?? resolvedDest)
-                            let constructArgs = reactiveMachineConstructionArgs(destStateName: destName, file: file, indent: 16)
-                            // Check if dest is compound - wrap in inner enum
-                            if let compound = file.compoundStatesByName[destName] {
-                                let innerEnumN = innerStateEnumName(for: compound.name, machineName: file.machineName)
-                                let initChild = compound.children.first(where: { $0.kind == .`init` }) ?? compound.children.first
-                                if let child = initChild {
-                                    let childCaseName = stateCaseName(for: child.name)
-                                    let resolvedPhase = phasePath(for: "\(destName).\(child.name)", in: file)
-                                    let machineExpr = "\(machineT)<\(resolvedPhase)>(\n\(constructArgs)\n            )"
-                                    switchCases.append("        case .\(cn)(let m): return .\(stateCaseName(for: destName))(\(innerEnumN).\(childCaseName)(\(machineExpr)))")
-                                } else {
-                                    switchCases.append("        case .\(cn)(let m): return .\(cn)(m)")
-                                }
-                            } else {
-                                let destPhase = phasePath(for: resolvedDest, in: file)
-                                let machineExpr = "\(machineT)<\(destPhase)>(\n\(constructArgs)\n            )"
-                                switchCases.append("        case .\(cn)(let m): return .\(destCaseName)(\(machineExpr))")
-                            }
-                        } else {
-                            switchCases.append("        case .\(cn)(let m): return .\(cn)(m)")
-                        }
-                    }
-                }
-
-                let throwsKw = hasCtx ? " async throws" : " async"
-                methods.append("""
-                    public consuming func \(methodName)()\(throwsKw) -> \(returnT) {
-                        switch consume self {
-                \(switchCases.joined(separator: "\n"))
-                        }
-                    }
-                """)
-            }
-        }
-
-        guard !methods.isEmpty else { return "" }
-
-        return """
-        extension \(enumName) {
-        \(methods.joined(separator: "\n\n"))
-        }
-        """
-    }
 }
 
 // MARK: - Errors

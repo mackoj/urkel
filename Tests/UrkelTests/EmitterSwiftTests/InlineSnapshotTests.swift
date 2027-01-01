@@ -40,7 +40,7 @@ struct InlineSnapshotTests {
     @Test("Swift emission snapshot for FolderWatch")
     func swiftEmissionSnapshot() throws {
         let file = makeFolderWatchFile()
-        let emitted = try SwiftSyntaxEmitter().emit(file: file)
+        let emitted = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: file)
         #expect(emitted.stateMachine.contains("FolderWatchMachine"))
         #expect(emitted.stateMachine.contains("FolderWatchPhase"))
         #expect(emitted.client.contains("FolderWatchClient"))

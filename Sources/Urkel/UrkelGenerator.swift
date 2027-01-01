@@ -64,6 +64,7 @@ public struct UrkelGenerator: Sendable {
         language: String? = nil,
         swiftImports: [String]? = nil,
         templateImports: [String]? = nil,
+        dependencyClient: Bool? = nil,
         additionalConfigSearchDirectories: [URL] = [],
         verboseConfiguration: Bool = false,
         composedASTs: [String: UrkelFile] = [:]
@@ -91,7 +92,8 @@ public struct UrkelGenerator: Sendable {
                     outputExtension: outputExtension,
                     language: language,
                     swiftImports: swiftImports,
-                    templateImports: templateImports
+                    templateImports: templateImports,
+                    dependencyClient: dependencyClient
                 ),
                 additionalSearchDirectories: additionalConfigSearchDirectories
             )
@@ -199,16 +201,23 @@ public struct UrkelGenerator: Sendable {
             try body.write(to: generatedURL, atomically: true, encoding: .utf8)
             return [generatedURL]
         } else {
-            // Native Swift path: emit 3 focused files.
-            let emittedFiles = try SwiftSyntaxEmitter().emit(file: file)
-            let machineTN = typeName(from: file.machineName)
-            let stateMachineURL = outputURL.appendingPathComponent("\(machineTN)Machine.swift")
-            let clientURL      = outputURL.appendingPathComponent("\(machineTN)Client.swift")
-            let dependencyURL  = outputURL.appendingPathComponent("\(machineTN)Client+Dependency.swift")
-            try emittedFiles.stateMachine.write(to: stateMachineURL, atomically: true, encoding: .utf8)
-            try emittedFiles.client.write(to: clientURL, atomically: true, encoding: .utf8)
-            try emittedFiles.dependency.write(to: dependencyURL, atomically: true, encoding: .utf8)
-            return [stateMachineURL, clientURL, dependencyURL]
+            // Native Swift path: the machine, its client and, when asked for, the swift-dependencies registration.
+            let emittedFiles = try SwiftSyntaxEmitter(
+                dependencyClient: resolvedConfiguration.dependencyClient, accessLevel: resolvedConfiguration.accessLevel
+            ).emit(file: file)
+            // Named after the source file, not the machine: the build plugin declares its outputs without parsing.
+            let baseName = typeName(from: fallbackName)
+            var outputs = [
+                (outputURL.appendingPathComponent("\(baseName)Machine.swift"), emittedFiles.stateMachine),
+                (outputURL.appendingPathComponent("\(baseName)Client.swift"), emittedFiles.client),
+            ]
+            if let dependency = emittedFiles.dependency {
+                outputs.append((outputURL.appendingPathComponent("\(baseName)Client+Dependency.swift"), dependency))
+            }
+            for (url, source) in outputs {
+                try source.write(to: url, atomically: true, encoding: .utf8)
+            }
+            return outputs.map(\.0)
         }
     }
 
@@ -220,6 +229,7 @@ public struct UrkelGenerator: Sendable {
         language: String? = nil,
         swiftImports: [String]? = nil,
         templateImports: [String]? = nil,
+        dependencyClient: Bool? = nil,
         additionalConfigSearchDirectories: [URL] = [],
         verboseConfiguration: Bool = false
     ) throws -> [URL] {
@@ -243,6 +253,7 @@ public struct UrkelGenerator: Sendable {
                 language: language,
                 swiftImports: swiftImports,
                 templateImports: templateImports,
+                dependencyClient: dependencyClient,
                 additionalConfigSearchDirectories: additionalConfigSearchDirectories,
                 verboseConfiguration: verboseConfiguration
             )

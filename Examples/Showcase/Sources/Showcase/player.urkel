@@ -1,0 +1,22 @@
+## A media player: a compound state, a guard, state data and a timer.
+machine Player
+@states
+  init(url: URL) Idle
+  state Active {
+    init Buffering
+    state Playing
+    state Paused
+    Buffering -> ready  -> Playing
+    Playing   -> pause  -> Paused
+    Paused    -> resume [allowed] -> Playing
+  }
+  state(reason: String) Broken
+  final Stopped
+@entry Active / show
+@exit  Active / hide
+@transitions
+  Idle   -> load  -> Active
+  Active -> fail(reason: String) -> Broken
+  Broken -> after(1s) -> Idle
+  Active -*> seek(to: Double) / seek
+  * -> stop -> Stopped

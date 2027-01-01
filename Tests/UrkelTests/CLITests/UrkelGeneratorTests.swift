@@ -95,8 +95,8 @@ struct UrkelGeneratorErrorPathTests {
 @Suite("Urkel — UrkelGenerator Swift generation")
 struct UrkelGeneratorSwiftTests {
 
-    @Test("generate writes 3 Swift files for minimal machine")
-    func generateWritesThreeFiles() throws {
+    @Test("generate writes the machine and its client")
+    func generateWritesTwoFiles() throws {
         let srcDir = try tmpDir()
         let outDir = try tmpDir()
         defer {
@@ -105,11 +105,34 @@ struct UrkelGeneratorSwiftTests {
         }
         let src = try writeSource(minimalSource, in: srcDir)
         let urls = try UrkelGenerator().generate(inputPath: src.path, outputPath: outDir.path)
-        #expect(urls.count == 3)
+        #expect(urls.count == 2)
         for url in urls {
             #expect(FileManager.default.fileExists(atPath: url.path))
             let content = try String(contentsOf: url, encoding: .utf8)
             #expect(!content.isEmpty)
+        }
+    }
+
+    @Test("files are named after the source file, as the build plugin declares them")
+    func filesAreNamedAfterTheSource() throws {
+        let directory = try tmpDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = try writeSource(minimalSource, name: "ble-scale", in: directory)
+        let urls = try UrkelGenerator().generate(inputPath: source.path, outputPath: directory.path)
+        #expect(urls.map(\.lastPathComponent) == ["BleScaleMachine.swift", "BleScaleClient.swift"])
+    }
+
+    @Test("the configuration turns on the dependency client and internal access")
+    func configurationReachesTheEmitter() throws {
+        let directory = try tmpDir()
+        defer { try? FileManager.default.removeItem(at: directory) }
+        let source = try writeSource(minimalSource, name: "counter", in: directory)
+        try #"{ "dependencyClient": true, "accessLevel": "internal" }"#.write(
+            to: directory.appendingPathComponent("urkel-config.json"), atomically: true, encoding: .utf8)
+        let urls = try UrkelGenerator().generate(inputPath: source.path, outputPath: directory.path)
+        #expect(urls.map(\.lastPathComponent).last == "CounterClient+Dependency.swift")
+        for url in urls {
+            #expect(try !String(contentsOf: url, encoding: .utf8).contains("public "))
         }
     }
 
@@ -338,7 +361,7 @@ struct UrkelGeneratorDirectoryTests {
             inputDirectoryPath: srcDir.path,
             outputPath: outDir.path
         )
-        #expect(urls.count == 6) // 3 files × 2 machines
+        #expect(urls.count == 4) // 2 files × 2 machines
     }
 
     @Test("generateDirectory on empty directory returns empty array")

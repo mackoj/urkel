@@ -16,6 +16,7 @@ public struct UrkelWatchService: Sendable {
         language: String? = nil,
         swiftImports: [String] = [],
         templateImports: [String] = [],
+        dependencyClient: Bool? = nil,
         additionalConfigSearchDirectories: [URL] = [],
         verboseConfiguration: Bool = false,
         pollIntervalNanoseconds: UInt64 = 300_000_000,
@@ -30,6 +31,7 @@ public struct UrkelWatchService: Sendable {
             language: language,
             swiftImports: swiftImports.isEmpty ? nil : swiftImports,
             templateImports: templateImports.isEmpty ? nil : templateImports,
+            dependencyClient: dependencyClient,
             additionalConfigSearchDirectories: additionalConfigSearchDirectories,
             verboseConfiguration: verboseConfiguration
         )
@@ -53,6 +55,7 @@ public struct UrkelWatchService: Sendable {
                         language: language,
                         swiftImports: swiftImports.isEmpty ? nil : swiftImports,
                         templateImports: templateImports.isEmpty ? nil : templateImports,
+                        dependencyClient: dependencyClient,
                         additionalConfigSearchDirectories: additionalConfigSearchDirectories,
                         verboseConfiguration: verboseConfiguration
                     )
@@ -72,7 +75,7 @@ public struct UrkelWatchService: Sendable {
                     let ext = outputExtension ?? defaultExtension(forLanguage: language)
                     candidates = [outputRoot.appendingPathComponent("\(baseName).\(ext)")]
                 } else {
-                    // Native Swift: 3 files named after the normalized machine type name.
+                    // Native Swift: up to 3 files named after the normalized machine type name.
                     let machineTN = typeName(from: baseName)
                     candidates = [
                         outputRoot.appendingPathComponent("\(machineTN)Machine.swift"),

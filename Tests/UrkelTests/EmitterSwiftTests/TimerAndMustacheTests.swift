@@ -42,69 +42,69 @@ struct TimerEmitterTests {
 
     @Test("_timerTask is declared on machine struct when timers present")
     func timerTaskDeclaredInStruct() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeTrafficLightFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeTrafficLightFile())
         #expect(files.stateMachine.contains("_timerTask"))
         #expect(files.stateMachine.contains("Task<Void, Never>"))
     }
 
-    @Test("_timerTask uses nonisolated(unsafe) for Sendable compliance")
-    func timerTaskNonisolatedUnsafe() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeTrafficLightFile())
-        #expect(files.stateMachine.contains("nonisolated(unsafe)"))
+    @Test("_timerTask needs no unsafe opt-out: a Task is Sendable")
+    func timerTaskIsSafe() throws {
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeTrafficLightFile())
+        #expect(!files.stateMachine.contains("nonisolated(unsafe)"))
     }
 
     @Test("startTimer(onFire:) consuming method generated on timer phase")
     func startTimerMethodGenerated() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeTrafficLightFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeTrafficLightFile())
         #expect(files.stateMachine.contains("func startTimer("))
         #expect(files.stateMachine.contains("onFire"))
     }
 
     @Test("startTimer uses correct duration from DSL")
     func startTimerUsesCorrectDuration() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeTrafficLightFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeTrafficLightFile())
         #expect(files.stateMachine.contains(".seconds(30)"))
     }
 
     @Test("toGreen() consuming method generated for timer destination")
     func timerFiredMethodGenerated() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeTrafficLightFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeTrafficLightFile())
         #expect(files.stateMachine.contains("func toGreen()") || files.stateMachine.contains("toGreen"))
     }
 
     @Test("timer cancel called in timer-fired method")
     func timerFiredMethodCancelsTimer() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeTrafficLightFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeTrafficLightFile())
         #expect(files.stateMachine.contains("_timerTask?.cancel()"))
     }
 
     @Test("statesWithTimers only returns states with timer transitions")
     func statesWithTimersFiltersCorrectly() throws {
-        let timerStates = SwiftSyntaxEmitter().statesWithTimers(in: makeTrafficLightFile())
+        let timerStates = SwiftSyntaxEmitter(dependencyClient: true).statesWithTimers(in: makeTrafficLightFile())
         #expect(timerStates.map(\.name).contains("Red"))
         #expect(!timerStates.map(\.name).contains("Green"))
     }
 
     @Test("machine without timers has no _timerTask")
     func noTimerMachineHasNoTimerTask() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeFolderWatchFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeFolderWatchFile())
         #expect(!files.stateMachine.contains("_timerTask"))
     }
 
     @Test("timer closure referenced in client")
     func timerClosureInClient() throws {
-        let files = try SwiftSyntaxEmitter().emit(file: makeTrafficLightFile())
+        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeTrafficLightFile())
         // client should reference the timer destination closure
         #expect(files.client.contains("timerToGreen") || files.client.contains("_timerTask"))
     }
 
     @Test("all TrafficLight emitted files parse without errors")
     func trafficLightFilesParseClean() throws {
-        let emitter = SwiftSyntaxEmitter()
+        let emitter = SwiftSyntaxEmitter(dependencyClient: true)
         let files   = try emitter.emit(file: makeTrafficLightFile())
         try emitter.validate(source: files.stateMachine)
         try emitter.validate(source: files.client)
-        try emitter.validate(source: files.dependency)
+        try emitter.validate(source: #require(files.dependency))
     }
 }
 

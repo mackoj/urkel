@@ -12,7 +12,7 @@ let package = Package(
     ],
     dependencies: [
         // Local Urkel checkout — the parent of the Examples/ folder.
-        .package(path: "../../"),
+        .package(name: "urkel", path: "../../"),
     ],
     targets: [
         .target(
@@ -20,9 +20,10 @@ let package = Package(
             dependencies: [],
             swiftSettings: strictSettings,
             plugins: [
-                .plugin(name: "UrkelPlugin", package: "Urkel"),
+                .plugin(name: "UrkelPlugin", package: "urkel"),
             ]
         ),
+        .testTarget(name: "ShowcaseTests", dependencies: ["Showcase"], swiftSettings: strictSettings),
     ],
     swiftLanguageModes: [.v6]
 )
