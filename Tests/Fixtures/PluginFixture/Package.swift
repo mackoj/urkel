@@ -5,7 +5,7 @@ let package = Package(
     name: "PluginFixture",
     platforms: [.macOS(.v13)],
     dependencies: [
-        .package(path: "../../../"),
+        .package(name: "Urkel", path: "../../../"),
         .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.9.0")
     ],
     targets: [

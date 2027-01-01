@@ -13,8 +13,9 @@ import Testing
                 SourceFile(path: "Sources/UrkelAST/A.swift", source: "import Foundation\nimport Parsing"),
                 SourceFile(path: "Sources/UrkelValidation/B.swift", source: "import UrkelAST\nimport UrkelParser"),
                 SourceFile(path: "Sources/UrkelEmitterSwift/C.swift", source: "import Mustache"),
+                SourceFile(path: "Sources/UrkelSerialization/D.swift", source: "import Foundation"),
             ]))
-        #expect(found.map(\.node.moduleName) == ["Parsing", "UrkelParser", "Mustache"])
+        #expect(found.map(\.node.moduleName) == ["Parsing", "UrkelParser", "Mustache", "Foundation"])
     }
 
     @Test func importsWithinBudgetPass() {
@@ -24,6 +25,7 @@ import Testing
                 SourceFile(path: "Sources/UrkelEmitterSwift/B.swift", source: "import SwiftParser\nimport SwiftSyntax"),
                 SourceFile(path: "Sources/Urkel/C.swift", source: "import UrkelParser\nimport UrkelValidation"),
                 SourceFile(path: "Sources/UrkelCLI/D.swift", source: "import ArgumentParser"),
+                SourceFile(path: "Sources/UrkelSerialization/E.swift", source: "import Serialization\nimport UrkelAST"),
             ]))
         #expect(found.isEmpty)
     }

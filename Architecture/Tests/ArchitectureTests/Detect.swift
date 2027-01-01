@@ -6,6 +6,7 @@ enum Detect {
     /// What each library module may import: its dependencies in `Package.swift`, and Foundation.
     static let importBudget: [String: Set<String>] = [
         "UrkelAST": ["Foundation"],
+        "UrkelSerialization": ["UrkelAST", "Serialization"],
         "UrkelParser": ["Foundation", "UrkelAST", "Parsing"],
         "UrkelValidation": ["Foundation", "UrkelAST"],
         "UrkelEmitterSwift": ["Foundation", "UrkelAST", "SwiftSyntax", "SwiftSyntaxBuilder", "SwiftParser"],

@@ -129,4 +129,8 @@ let benchmarks: @Sendable () -> Void = {
         let parser = UrkelParser()
         for source in Fixtures.sources { blackHole(parser.format(source)) }
     }
+
+    #if URKEL_SERIALIZATION
+    serializationBenchmarks()
+    #endif
 }

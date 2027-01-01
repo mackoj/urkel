@@ -51,3 +51,25 @@ jobs:
         run: swift test
       - name: Generate, compile and run the showcase machines
         run: swift test --package-path Examples/Showcase
+
+  serialization:
+    name: swift-serialization (${{ matrix.version }})
+    runs-on: ubuntu-latest
+    # swift-serialization 0.1 needs Swift 6.4.
+    container: swift:6.4
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        version: [minimum, latest]
+    env:
+      SWIFT_SERIALIZATION: "1"
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Use swift-serialization 0.1.0
+        if: matrix.version == 'minimum'
+        run: swift package resolve swift-serialization --version 0.1.0
+      - name: Test
+        run: swift test --filter SerializationTests

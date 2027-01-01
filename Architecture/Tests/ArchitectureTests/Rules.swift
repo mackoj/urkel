@@ -8,7 +8,8 @@ extension Rule {
         rationale: """
             Urkel is split into fine-grained products so a client imports only what it needs (CODING_STANDARDS.md, \
             "Module layering"): `UrkelAST` has no dependencies, the parser adds swift-parsing, the Swift emitter adds \
-            swift-syntax, the Mustache emitter adds swift-mustache, and validation needs only the AST. \
+            swift-syntax, the Mustache emitter adds swift-mustache, validation needs only the AST, \
+            and the optional serialization module adds swift-serialization. \
             An extra import couples two layers, or makes every client of a small product build a large one.
             """,
         howToFix: """

@@ -8,7 +8,7 @@ Which module may import what. Read before you add an `import` to `Sources`.
 
 ### Each library module imports only Foundation and the dependencies `Package.swift` gives it.
 
-`modules-import-within-their-budget`: Urkel is split into fine-grained products so a client imports only what it needs (CODING_STANDARDS.md, "Module layering"): `UrkelAST` has no dependencies, the parser adds swift-parsing, the Swift emitter adds swift-syntax, the Mustache emitter adds swift-mustache, and validation needs only the AST. An extra import couples two layers, or makes every client of a small product build a large one.
+`modules-import-within-their-budget`: Urkel is split into fine-grained products so a client imports only what it needs (CODING_STANDARDS.md, "Module layering"): `UrkelAST` has no dependencies, the parser adds swift-parsing, the Swift emitter adds swift-syntax, the Mustache emitter adds swift-mustache, validation needs only the AST, and the optional serialization module adds swift-serialization. An extra import couples two layers, or makes every client of a small product build a large one.
 
 **How to fix:** Move the code to the module that already owns the dependency, or pass the value in from the umbrella `Urkel` module, which orchestrates the pipeline. A new dependency is a decision for the maintainer, recorded in `Package.swift` and in `Detect.importBudget` first.
 
