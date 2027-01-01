@@ -72,14 +72,17 @@ public struct UrkelValidator: Sendable {
             }
         }
 
-        for t in transitionStmts + file.states.flatMap(\.innerTransitions)
-        where t.arrow == .standard && t.destination == nil {
-            diagnostics.append(Diagnostic(
-                severity: .error,
-                code: .missingDestination,
-                message: "Transition '\(t.event.summary)' has no destination. Write '-> State', or '-*>' to stay"
-            ))
+        func checkDestinations(_ transitions: [TransitionStmt]) {
+            for t in transitions where t.destination == nil && t.arrow == .standard {
+                diagnostics.append(Diagnostic(
+                    severity: .error,
+                    code: .missingDestination,
+                    message: "Transition '\(t.event.summary)' has no destination. Write '-> State', or '-*>' to stay"
+                ))
+            }
         }
+        checkDestinations(transitionStmts)
+        for case .compound(let compound) in file.states { checkDestinations(compound.innerTransitions) }
 
         // 4. Entry/exit hook reference checks
         for hook in file.entryExitHooks {
@@ -231,12 +234,6 @@ public struct UrkelValidator: Sendable {
                 }
             }
         }
-    }
-}
-
-extension StateDecl {
-    fileprivate var innerTransitions: [TransitionStmt] {
-        if case .compound(let compound) = self { compound.innerTransitions } else { [] }
     }
 }
 
