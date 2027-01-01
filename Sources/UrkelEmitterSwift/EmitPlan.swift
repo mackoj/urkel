@@ -10,6 +10,7 @@ extension SwiftSyntaxEmitter {
     struct EmitPlan {
         let machineName: String
         let contextType: String?
+        let docComments: [DocComment]
         let states: [StateDecl]
         let imports: [ImportDecl]
         let entryExitHooks: [EntryExitDecl]
@@ -44,6 +45,7 @@ extension SwiftSyntaxEmitter {
         init(_ file: UrkelFile) {
             machineName = file.machineName
             contextType = file.contextType
+            docComments = file.docComments
             states = file.states
             imports = file.imports
             entryExitHooks = file.entryExitHooks

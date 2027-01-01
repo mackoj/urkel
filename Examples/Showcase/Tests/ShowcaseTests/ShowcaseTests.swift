@@ -98,6 +98,47 @@ struct ShowcaseTests {
         #expect(await log.items.last == "timer")
     }
 
+    @Test(.timeLimit(.minutes(1))) func leavingAPhaseFromItsTimerDoesNotCancelTheCaller() async throws {
+        let (results, continuation) = AsyncStream<Bool>.makeStream()
+        actor Owner {
+            var state: PlayerState?
+            func hold(_ state: consuming sending PlayerState) { self.state = consume state }
+            func timeIsUp() async throws {
+                guard let current = state.take() else { return }
+                let next = try await current.toIdle(url: URL(fileURLWithPath: "/b"))
+                state = consume next
+            }
+        }
+        let owner = Owner()
+        let broken = try await PlayerState(player(log: Log())).load().fail(reason: "offline")
+        await owner.hold(
+            broken.startTimer {
+                try? await owner.timeIsUp()
+                continuation.yield(Task.isCancelled)
+                continuation.finish()
+            })
+        for await wasCancelled in results { #expect(!wasCancelled) }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func droppingAMachineCancelsItsTimer() async throws {
+        let log = Log()
+        func drop() async throws {
+            _ = try await player(log: log).load().fail(reason: "offline").startTimer { await log.add("fired") }
+        }
+        try await drop()
+        try await Task.sleep(for: .milliseconds(1_300))
+        #expect(await !log.items.contains("fired"))
+    }
+
+    @Test func theCombinedStateHasTheInPlaceEvents() async throws {
+        let log = Log()
+        var state = PlayerState(player(log: log))
+        await state.seek(to: 1)
+        state = try await state.load()
+        await state.seek(to: 2)
+        #expect(await log.items == ["load", "show", "seek"])
+    }
+
     @Test(.timeLimit(.minutes(1))) func leavingAPhaseCancelsItsTimer() async throws {
         let log = Log()
         let broken = try await player(log: log).load().fail(reason: "offline")

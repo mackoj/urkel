@@ -35,6 +35,8 @@ public enum DiagnosticCode: String, Sendable, Equatable {
     case elseGuardNotLast
     case duplicateGuardBranch
     case undeclaredImportInFork
+    /// A `->` transition that names no destination.
+    case missingDestination
     case determinismViolation
 }
 

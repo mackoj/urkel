@@ -418,12 +418,9 @@ private struct FileParser: Parser {
                 if inCompound {
                     var s = trimmed[...]
                     if let simpleDecl = try SimpleStateDeclParser(lineNum: lineNum).parse(&s) {
-                        currentCompoundChildren.append(simpleDecl)
+                        currentCompoundChildren.append(simpleDecl.documented(docs))
                     } else {
-                        var t = trimmed[...]
-                        if let stmt = try TransitionStmtParser(lineNum: lineNum).parse(&t) {
-                            currentCompoundTransitions.append(stmt)
-                        }
+                        currentCompoundTransitions.append(try parseTransition(trimmed, lineNum: lineNum, docs: docs))
                     }
                     continue
                 }
@@ -449,13 +446,7 @@ private struct FileParser: Parser {
 
                 var s = trimmed[...]
                 if let simpleDecl = try SimpleStateDeclParser(lineNum: lineNum).parse(&s) {
-                    states.append(.simple(SimpleStateDecl(
-                        kind: simpleDecl.kind,
-                        params: simpleDecl.params,
-                        name: simpleDecl.name,
-                        history: simpleDecl.history,
-                        docComments: docs
-                    )))
+                    states.append(.simple(simpleDecl.documented(docs)))
                 }
 
             case .transitions:
@@ -471,31 +462,13 @@ private struct FileParser: Parser {
                 pendingDocComments.removeAll()
                 var s = trimmed[...]
                 if let simpleDecl = try SimpleStateDeclParser(lineNum: lineNum).parse(&s) {
-                    currentRegionStates.append(.simple(SimpleStateDecl(
-                        kind: simpleDecl.kind,
-                        params: simpleDecl.params,
-                        name: simpleDecl.name,
-                        history: simpleDecl.history,
-                        docComments: docs
-                    )))
+                    currentRegionStates.append(.simple(simpleDecl.documented(docs)))
                 }
 
             case .parallelTransitions:
                 let docs = pendingDocComments
                 pendingDocComments.removeAll()
-                var s = trimmed[...]
-                if let stmt = try TransitionStmtParser(lineNum: lineNum).parse(&s) {
-                    currentRegionTransitions.append(TransitionStmt(
-                        source: stmt.source,
-                        arrow: stmt.arrow,
-                        event: stmt.event,
-                        guard: stmt.guard,
-                        destination: stmt.destination,
-                        fork: stmt.fork,
-                        action: stmt.action,
-                        docComments: docs
-                    ))
-                }
+                currentRegionTransitions.append(try parseTransition(trimmed, lineNum: lineNum, docs: docs))
 
             case .invariants:
                 pendingDocComments.removeAll()
@@ -546,19 +519,30 @@ private struct FileParser: Parser {
             return nil
         }
 
-        var s = trimmed[...]
-        if let stmt = try TransitionStmtParser(lineNum: lineNum).parse(&s) {
-            return .transition(TransitionStmt(
-                source: stmt.source,
-                arrow: stmt.arrow,
-                event: stmt.event,
-                guard: stmt.guard,
-                destination: stmt.destination,
-                fork: stmt.fork,
-                action: stmt.action,
-                docComments: docs
-            ))
+        return .transition(try parseTransition(trimmed, lineNum: lineNum, docs: docs))
+    }
+
+    /// A line that isn't a transition is an error: skipping it would generate a machine without that event.
+    private func parseTransition(_ line: String, lineNum: Int, docs: [DocComment]) throws -> TransitionStmt {
+        var s = line[...]
+        guard let stmt = try TransitionStmtParser(lineNum: lineNum).parse(&s) else {
+            throw UrkelParseError(message: "Expected a transition such as 'Source -> event -> Dest': \(line)", line: lineNum)
         }
-        return nil
+        return TransitionStmt(
+            source: stmt.source,
+            arrow: stmt.arrow,
+            event: stmt.event,
+            guard: stmt.guard,
+            destination: stmt.destination,
+            fork: stmt.fork,
+            action: stmt.action,
+            docComments: docs
+        )
+    }
+}
+
+extension SimpleStateDecl {
+    fileprivate func documented(_ docs: [DocComment]) -> SimpleStateDecl {
+        SimpleStateDecl(kind: kind, params: params, name: name, history: history, docComments: docs)
     }
 }

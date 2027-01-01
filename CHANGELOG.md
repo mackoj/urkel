@@ -2,6 +2,24 @@
 
 ## Unreleased
 
+### Fixed
+
+- **A mistyped line is an error.** `Idle -> send / track -> Sending` generated a `send()` that went nowhere. Anything left
+  over on a statement, a line of `@transitions` that isn't a transition, and a `->` without a destination are now
+  reported.
+- A trailing `# comment` is no longer part of the action's name. `/ increment  # note` generated `incrementNoteAction`:
+  if you used such a name, drop the comment from it.
+- Timers: dropping a machine, or performing the timed transition early, cancels the timer. Leaving the phase from inside
+  `onFire` no longer cancels the rest of that closure.
+- The combined state has the in-place events (`-*> seek / seek`), `autoTransition()`, `startTimer(onFire:)` and the timed
+  transitions, as the README said.
+- A final state inside a compound state no longer generates a call to a method it doesn't have.
+- The states inside a compound state, and the destinations of `@on`, are no longer reported as unreachable.
+
+### Added
+
+- The `##` comments on the machine and its states are the documentation of the generated types.
+
 ## 0.4.0
 
 The repository now holds only the compiler, and the Swift it generates compiles and depends on nothing.

@@ -137,14 +137,17 @@ let again = try await cart.pay(amount: 4_200)
 | `[else]` | The branch taken when no other guard matched |
 | `/ track`, `@entry X / a`, `@exit X / b` | Action closures run around the transition |
 | `Active -*> seek(to: Double) / seek` | A `borrowing` method: runs the action, stays in the phase |
-| `Red -> after(30s) -> Green` | `startTimer(onFire:)` and `toGreen()`; leaving `Red` cancels the timer |
+| `Red -> after(30s) -> Green` | `startTimer(onFire:)` and `toGreen()`; leaving `Red` or dropping the machine cancels the timer |
 | `Jumping -> always [landed] -> Running` | `autoTransition()`, called when you enter the phase |
 | `state Active { … }` | Nested phases: `PlayerPhase.Active.Playing` |
 | `* -> stop -> Stopped` | `stop()` on every phase that isn't final |
 | `@import Sub`, `=> Sub.init`, `@on Sub::State` | A sub-machine carried by its parent, and reactions to it |
 
-When the phase isn't known statically, hold the combined enum (`CheckoutState`). It has every event, and a phase that
-doesn't handle one is returned unchanged.
+When the phase isn't known statically, hold the combined enum (`CheckoutState`). It has every event, `autoTransition()`
+and the timers, and a phase that doesn't handle one is returned unchanged.
+
+A transition consumes the machine, so one that throws ends it: the `@exit` hooks have run, and there is no phase to go
+back to. Catch inside the closure, and model the failure as an event, when the flow should continue.
 
 The full syntax is in [`grammar.ebnf`](userstories/grammar.ebnf) and
 [`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 20
