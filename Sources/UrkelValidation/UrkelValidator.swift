@@ -66,7 +66,9 @@ public struct UrkelValidator: Sendable {
             }
         }
         func check(_ ref: StateRef, isDestination: Bool = false) {
-            guard !stateSet.contains(ref.name), children[ref.name] == nil else { return }
+            let isKnown = ref.components.count == 1
+                ? stateSet.contains(ref.components[0]) : children[ref.name] != nil
+            guard !isKnown else { return }
             if isDestination, ref.components.count == 2, ref.components[1] == "History", stateSet.contains(ref.components[0]) {
                 guard !history.contains(ref.components[0]) else { return }
                 diagnostics.append(Diagnostic(
@@ -139,6 +141,7 @@ public struct UrkelValidator: Sendable {
             // Each state's successors, so the search visits every transition once rather than once per state.
             var successors: [String: [String]] = [:]
             func own(_ name: String) -> String {
+                guard !children.isEmpty else { return name }
                 if let child = children[name] { return child }
                 return name.hasSuffix(".History") ? String(name.dropLast(".History".count)) : name
             }
