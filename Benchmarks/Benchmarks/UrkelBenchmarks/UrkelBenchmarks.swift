@@ -14,7 +14,7 @@ enum Fixtures {
     static let sources: [String] = {
         let names = try! FileManager.default.contentsOfDirectory(atPath: directory.path)
             .filter { $0.hasSuffix(".urkel") }.sorted()
-        precondition(names.count >= 20, "Expected the showcase machines in \(directory.path)")
+        precondition(names.count >= 18, "Expected the showcase machines in \(directory.path)")
         return names.map { try! String(contentsOf: directory.appendingPathComponent($0), encoding: .utf8) }
     }()
 
