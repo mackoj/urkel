@@ -214,7 +214,7 @@ extension SwiftSyntaxEmitter {
     func transitions(of child: SimpleStateDecl, in compound: CompoundStateDecl, file: EmitPlan) -> [TransitionStmt] {
         let own = compound.innerTransitions.filter {
             guard case .state(let ref) = $0.source else { return false }
-            return ref.name == child.name || ref.name == "\(compound.name).\(child.name)"
+            return ref.name == child.name
         }
         let handled = Set(own.compactMap(\.eventName))
         return own + (file.outgoing[compound.name] ?? []).filter { $0.eventName.map { !handled.contains($0) } ?? true }
@@ -683,7 +683,8 @@ extension SwiftSyntaxEmitter {
             var list: [Parameter] = []
             let arms = erasedSwitch(fallback: "return", in: file) { state, child, origin in
                 guard child.kind != .final else { return nil }
-                let reaction = reactions.first { $0.ownState == state.name || $0.ownState == child.name }
+                let reaction = reactions.first { $0.ownState == child.name || $0.ownState == origin.name }
+                    ?? reactions.first { $0.ownState == state.name }
                     ?? reactions.first { $0.ownState == nil }
                 guard let reaction else { return nil }
                 let actions = reaction.action?.actions ?? []

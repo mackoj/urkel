@@ -403,4 +403,43 @@ struct ShowcaseTests {
         for await _ in fired {}
         #expect(model.snapshot.state == .idle(url: URL(fileURLWithPath: "/b")))
     }
+
+    // MARK: - Nested states, from outside
+
+    private func reader(log: Log) -> ReaderState {
+        var effects = ReaderEffects()
+        effects.lightOn = { await log.add("light on") }
+        effects.lightOff = { await log.add("light off") }
+        effects.showKeyboard = { await log.add("keyboard on") }
+        effects.hideKeyboard = { await log.add("keyboard off") }
+        return ReaderState(ReaderClient(effects: effects).start())
+    }
+
+    /// The hooks of the parent run only when a move crosses its border.
+    @Test func aMoveEntersANestedStateFromOutside() async throws {
+        let log = Log()
+        var reader = reader(log: log)
+        try await reader.search()
+        #expect(await log.items == ["light on", "keyboard on"])
+        try await reader.found()
+        #expect(await log.items.dropFirst(2) == ["keyboard off"])
+        try await reader.finish()
+        #expect(await log.items.dropFirst(3) == ["light off"])
+    }
+
+    /// `close` leaves the note in one nested state, and the book in the others.
+    @Test func aNestedStatesOwnTransitionWins() async throws {
+        let log = Log()
+        var reader = reader(log: log)
+        try await reader.open()
+        try await reader.annotate()
+        try await reader.close()
+        let isOpen = reader.withOpen { _ in true } ?? false
+        #expect(isOpen)
+        #expect(await log.items == ["light on"])
+        try await reader.close()
+        let isClosed = reader.withClosed { _ in true } ?? false
+        #expect(isClosed)
+        await #expect(throws: ReaderRefusal(event: .finish, state: .closed)) { try await reader.finish() }
+    }
 }

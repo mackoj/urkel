@@ -65,17 +65,18 @@ extension SwiftSyntaxEmitter {
             hasSnapshot = file.hasSnapshot
             isObservable = file.isObservable
             docComments = file.docComments
-            states = file.states
+            let (states, topLevel) = Self.attachingToChildren(file)
+            self.states = states
             imports = file.imports
             entryExitHooks = file.entryExitHooks
-            let transitionStmts = Self.expandingWildcards(in: file)
+            let transitionStmts = Self.expandingWildcards(topLevel, states: states)
             self.transitionStmts = transitionStmts
             reactiveStmts = file.reactiveStmts
             let simpleStates = file.simpleStates
             self.simpleStates = simpleStates
             initState = file.initState
 
-            let compoundStates = file.states.compactMap { state -> CompoundStateDecl? in
+            let compoundStates = states.compactMap { state -> CompoundStateDecl? in
                 guard case .compound(let compound) = state else { return nil }
                 return compound
             }
@@ -271,16 +272,54 @@ extension SwiftSyntaxEmitter {
 
         func `guard`(_ name: String) -> Effect { guards[name] ?? Effect(name: name, kind: .guard, params: []) }
 
+        /// A transition from a child, `Playing.Paused -> eject -> Idle`, means the same inside the braces of its parent and
+        /// outside. This moves the outside ones in, and gives each source the child's own name.
+        private static func attachingToChildren(_ file: UrkelFile) -> (states: [StateDecl], topLevel: [TransitionStmt]) {
+            var children: [String: (parent: String, name: String)] = [:]
+            for case .compound(let compound) in file.states {
+                for child in compound.children {
+                    children[child.name] = (compound.name, child.name)
+                    children["\(compound.name).\(child.name)"] = (compound.name, child.name)
+                }
+            }
+            guard !children.isEmpty else { return (file.states, file.transitionStmts) }
+
+            func child(_ transition: TransitionStmt) -> (parent: String, transition: TransitionStmt)? {
+                guard case .state(let ref) = transition.source, let child = children[ref.name] else { return nil }
+                return (child.parent, TransitionStmt(
+                    source: .state(StateRef(child.name)), arrow: transition.arrow, event: transition.event,
+                    guard: transition.guard, destination: transition.destination, fork: transition.fork,
+                    action: transition.action, docComments: transition.docComments))
+            }
+            var topLevel: [TransitionStmt] = []
+            var attached: [String: [TransitionStmt]] = [:]
+            for transition in file.transitionStmts {
+                if let (parent, transition) = child(transition) {
+                    attached[parent, default: []].append(transition)
+                } else {
+                    topLevel.append(transition)
+                }
+            }
+            let states = file.states.map { state -> StateDecl in
+                guard case .compound(let compound) = state else { return state }
+                return .compound(CompoundStateDecl(
+                    name: compound.name, history: compound.history, children: compound.children,
+                    innerTransitions: compound.innerTransitions.map { child($0)?.transition ?? $0 }
+                        + (attached[compound.name] ?? []),
+                    docComments: compound.docComments))
+            }
+            return (states, topLevel)
+        }
+
         /// The file's transitions with each `*` source written out for every state that can be left (US-1.18). A state
         /// that handles the event itself keeps its own transition.
-        private static func expandingWildcards(in file: UrkelFile) -> [TransitionStmt] {
-            let statements = file.transitionStmts
+        private static func expandingWildcards(_ statements: [TransitionStmt], states: [StateDecl]) -> [TransitionStmt] {
             guard statements.contains(where: { $0.source == .wildcard }) else { return statements }
             let handled = Set(statements.compactMap { t -> SourceEvent? in
                 guard case .state(let ref) = t.source, let event = t.eventName else { return nil }
                 return SourceEvent(source: ref.name, event: event)
             })
-            let sources = file.states.compactMap { state -> String? in
+            let sources = states.compactMap { state -> String? in
                 if case .simple(let simple) = state, simple.kind == .final { return nil }
                 return state.name
             }

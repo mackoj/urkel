@@ -406,4 +406,64 @@ struct GeneratedAPITests {
         #expect(files.stateMachine.contains("public enum TransferState: Codable, Equatable, Sendable {"))
         #expect(!files.stateMachine.contains("TransferSnapshot"))
     }
+
+    // MARK: - Nested states
+
+    private static func nested(_ transitions: String, inner: String = "", hooks: String = "") -> String {
+        """
+        machine Player
+        @states
+          init Idle
+          state Active {
+            init Playing
+            state Paused
+            Playing -> pause -> Paused
+            \(inner)
+          }
+          final Stopped
+        \(hooks)
+        @transitions
+          \(transitions)
+        """
+    }
+
+    @Test(
+        "A transition from a nested state is the same inside and outside the braces",
+        arguments: ["Active.Paused -> eject -> Stopped", "Paused -> eject -> Stopped"])
+    func nestedSource(transition: String) throws {
+        let outside = try Self.emit(Self.nested("Idle -> load -> Active\n  \(transition)"))
+        let inside = try Self.emit(Self.nested("Idle -> load -> Active", inner: "Paused -> eject -> Stopped"))
+        #expect(outside.stateMachine == inside.stateMachine)
+        #expect(outside.stateMachine.contains("public consuming func eject()"))
+    }
+
+    @Test func aTransitionEntersANestedState() throws {
+        let source = Self.nested("Idle -> loadPaused -> Active.Paused", hooks: "@entry Active.Paused / showPause")
+        let machine = try Self.emit(source).stateMachine
+        #expect(machine.contains("func loadPaused() async throws -> PlayerMachine<PlayerPhase.Active.Paused>"))
+        #expect(machine.contains("await _effects.showPause()"))
+    }
+
+    @Test(
+        "An unknown state is an error wherever it is written",
+        arguments: [
+            ("Idle -> load -> Active.Nope", "", "'Nope' isn't a nested state of 'Active'"),
+            ("Active.Nope -> stop -> Stopped", "", "'Nope' isn't a nested state of 'Active'"),
+            ("Idle -> load -> Active", "Paused -> eject -> Nope", "Unresolved state reference: Nope"),
+            ("Idle -> load -> Active", "Nope -> eject -> Paused", "Unresolved state reference: Nope"),
+            ("@on Sub::Ready, Nope -> Stopped", "", "Unresolved state reference: Nope"),
+            ("@on Sub::Ready, Active.Paused -> Nope", "", "Unresolved state reference: Nope"),
+        ])
+    func unknownNestedState(transition: String, inner: String, message: String) throws {
+        let file = try UrkelParser.parse(Self.nested(transition, inner: inner))
+        let errors = UrkelValidator.validate(file).filter { $0.severity == .error }
+        #expect(errors.map(\.code) == [.undefinedStateReference])
+        #expect(errors.first?.message.contains(message) == true, "\(errors)")
+    }
+
+    /// Whatever leaves a nested state by its full name makes its destination reachable.
+    @Test func statesReachedFromANestedStateAreReachable() throws {
+        let file = try UrkelParser.parse(Self.nested("Idle -> load -> Active\n  Active.Paused -> eject -> Stopped"))
+        #expect(UrkelValidator.validate(file).isEmpty)
+    }
 }

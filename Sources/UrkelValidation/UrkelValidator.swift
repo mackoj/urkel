@@ -49,27 +49,30 @@ public struct UrkelValidator: Sendable {
 
         // 3. Transition state reference checks
         let transitionStmts = file.transitionStmts
-        for t in transitionStmts {
-            if case .state(let ref) = t.source {
-                let name = ref.components.joined(separator: ".")
-                if !stateSet.contains(name) {
-                    diagnostics.append(Diagnostic(
-                        severity: .error,
-                        code: .undefinedStateReference,
-                        message: "Unresolved state reference: \(name)"
-                    ))
-                }
+        // Each nested state's own name, by every way to write it: `Playing` and `Active.Playing`.
+        var children: [String: String] = [:]
+        for case .compound(let compound) in file.states {
+            for child in compound.children { children["\(compound.name).\(child.name)"] = child.name }
+        }
+        func check(_ ref: StateRef) {
+            guard !stateSet.contains(ref.name), children[ref.name] == nil else { return }
+            var message = "Unresolved state reference: \(ref.name)"
+            if ref.components.count == 2, ref.components[1] != "History", stateSet.contains(ref.components[0]) {
+                message += ". '\(ref.components[1])' isn't a nested state of '\(ref.components[0])'"
             }
-            if let dest = t.destination {
-                let name = dest.components.joined(separator: ".")
-                if !stateSet.contains(name) {
-                    diagnostics.append(Diagnostic(
-                        severity: .error,
-                        code: .undefinedStateReference,
-                        message: "Unresolved state reference: \(name)"
-                    ))
-                }
+            diagnostics.append(Diagnostic(severity: .error, code: .undefinedStateReference, message: message))
+        }
+        func checkReferences(_ transitions: [TransitionStmt]) {
+            for t in transitions {
+                if case .state(let ref) = t.source { check(ref) }
+                if let destination = t.destination { check(destination) }
             }
+        }
+        checkReferences(transitionStmts)
+        for case .compound(let compound) in file.states { checkReferences(compound.innerTransitions) }
+        for reaction in file.reactiveStmts {
+            if let source = reaction.ownState { check(StateRef(source.components(separatedBy: "."))) }
+            if let destination = reaction.destination { check(destination) }
         }
 
         func checkDestinations(_ transitions: [TransitionStmt]) {
@@ -90,7 +93,7 @@ public struct UrkelValidator: Sendable {
         // 4. Entry/exit hook reference checks
         for hook in file.entryExitHooks {
             let name = hook.state.name
-            if !stateSet.contains(name) {
+            if !stateSet.contains(name), children[name] == nil {
                 diagnostics.append(Diagnostic(
                     severity: .error,
                     code: .undefinedEntryExitState,
@@ -117,20 +120,21 @@ public struct UrkelValidator: Sendable {
         if let initState = file.initState, !stateNames.isEmpty {
             // Each state's successors, so the search visits every transition once rather than once per state.
             var successors: [String: [String]] = [:]
+            func own(_ name: String) -> String { children[name] ?? name }
             var wildcardDestinations: [String] = []
             for t in transitionStmts {
                 guard let dest = t.destination else { continue }
                 switch t.source {
-                case .state(let ref): successors[ref.name, default: []].append(dest.name)
-                case .wildcard: wildcardDestinations.append(dest.name)
+                case .state(let ref): successors[own(ref.name), default: []].append(own(dest.name))
+                case .wildcard: wildcardDestinations.append(own(dest.name))
                 }
             }
             for reaction in file.reactiveStmts {
                 guard let dest = reaction.destination else { continue }
-                if let own = reaction.ownState {
-                    successors[own, default: []].append(dest.name)
+                if let source = reaction.ownState {
+                    successors[own(source), default: []].append(own(dest.name))
                 } else {
-                    wildcardDestinations.append(dest.name)
+                    wildcardDestinations.append(own(dest.name))
                 }
             }
             // Entering a compound state enters its initial child; being in a child is being in its parent.
@@ -139,11 +143,10 @@ public struct UrkelValidator: Sendable {
                 successors[compound.name, default: []].append(contentsOf: [first?.name].compactMap { $0 })
                 for child in compound.children {
                     successors[child.name, default: []].append(compound.name)
-                    successors["\(compound.name).\(child.name)", default: []].append(child.name)
                 }
                 for t in compound.innerTransitions {
                     guard case .state(let ref) = t.source, let dest = t.destination else { continue }
-                    successors[ref.components.last ?? ref.name, default: []].append(dest.name)
+                    successors[own(ref.name), default: []].append(own(dest.name))
                 }
             }
 

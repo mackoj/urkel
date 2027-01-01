@@ -12,7 +12,7 @@ extension SwiftSyntaxEmitter {
             throw .unsupported(
                 "the arguments of '=> \(machine).init(…)'. Write '=> \(machine).init' and pass them in make\(typeName(from: machine))")
         }
-        for case .compound(let compound) in file.states {
+        for compound in plan.compoundStates {
             if compound.history != nil {
                 throw .unsupported("'@history' on '\(compound.name)'. Entering it starts in its initial state")
             }

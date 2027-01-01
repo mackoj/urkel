@@ -151,6 +151,7 @@ was and you can try again.
 | `Red -> after(30s) -> Green` | `startTimer(onFire:)` and `toGreen()`; leaving `Red` or dropping the machine cancels the timer |
 | `Jumping -> always [landed] -> Running` | `autoTransition()`, called when you enter the phase |
 | `state Active { … }` | Nested phases: `PlayerPhase.Active.Playing` |
+| `Closed -> search -> Open.Searching` | Enters a nested state directly; `Open.Searching` can be a source too, and wins over `Open` for the same event |
 | `* -> stop -> Stopped` | `stop()` on every phase that isn't final |
 | `@import Sub`, `=> Sub.init`, `@on Sub::State` | A sub-machine carried by its parent, and reactions to it |
 
@@ -158,7 +159,7 @@ A transition runs its effect, then the `@exit` hooks, the actions and the `@entr
 rest runs. A typed machine was consumed, so it is gone; a combined state stays in its phase.
 
 The full syntax is in [`grammar.ebnf`](userstories/grammar.ebnf) and
-[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 20
+[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 21
 machines that CI generates, compiles and runs.
 
 ### Machines without effects

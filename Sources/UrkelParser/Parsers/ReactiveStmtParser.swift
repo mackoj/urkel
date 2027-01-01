@@ -57,7 +57,7 @@ struct ReactiveStmtParser: Parser {
         if input.first == "," {
             input.removeFirst()
             try? OptionalWS().parse(&input)
-            let j = input.firstIndex(where: { !$0.isLetter && !$0.isNumber && $0 != "_" }) ?? input.endIndex
+            let j = input.firstIndex(where: { !$0.isLetter && !$0.isNumber && $0 != "_" && $0 != "." }) ?? input.endIndex
             ownState = String(input[..<j])
             input = input[j...]
             try? OptionalWS().parse(&input)

@@ -13,6 +13,8 @@ This article describes the `.urkel` format in practical terms.
 - `@compose` optionally declares composed machines that may be forked in transitions.
 - `@factory` names the initializer/factory method for the generated client.
 - `@states` defines the typestate markers.
+- A nested state is named `Parent.Child` in transitions, hooks and `@on`. Its own transitions win over its parent's, and
+  may be written inside or outside the braces.
 - `@transitions` defines legal transitions, with optional forks using `=> ComposedMachine.init`.
 
 For cross-emitter generation, prefer emitter-specific configuration in `urkel-config.json`:

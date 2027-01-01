@@ -1,0 +1,26 @@
+## A book reader. Transitions enter and leave nested states from outside them.
+machine Reader
+
+@states
+  init Closed
+  state Open {
+    init Reading
+    state Searching
+    state Annotating
+  }
+  final Returned
+
+@entry Open / lightOn
+@exit  Open / lightOff
+@entry Open.Searching / showKeyboard
+@exit  Open.Searching / hideKeyboard
+
+@transitions
+  Closed          -> open     -> Open
+  Closed          -> search   -> Open.Searching
+  Open.Searching  -> found    -> Open.Reading
+  Open.Reading    -> annotate -> Open.Annotating
+  ## Gives up the note, and keeps the book open.
+  Open.Annotating -> close    -> Open.Reading
+  Open            -> close    -> Closed
+  Open.Reading    -> finish   -> Returned

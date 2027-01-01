@@ -31,6 +31,7 @@ summarised at the bottom of this file.
 | `Planned/elevator.urkel` | Elevator | Compound state, `@history`, `after()` auto-close |
 | `checkout.urkel` | Checkout | The README's example: context threading, `@snapshot`, `@observable` |
 | `subscription.urkel` | Subscription | `@pure`, state data, `*` |
+| `reader.urkel` | Reader | Transitions to and from nested states, hooks on them |
 | `call.urkel` | Call | `@pure` with a compound state, `@snapshot` |
 | `Planned/checkout.urkel` | Checkout | Sequential wizard, guards, `final` with output, progress output |
 | `vending-machine.urkel` | VendingMachine | Complementary guards on same event, coin accumulation |
@@ -61,7 +62,8 @@ summarised at the bottom of this file.
 | `-*> always / action` | `runner`, `enemy-ai` |
 | `after(duration)` | `traffic-light`, `door-lock`, `auth`, `elevator`, `enemy-ai`, ... |
 | `*` wildcard source | `toggle`, `traffic-light`, `checkout`, `game-session` |
-| Compound state `{ }` | `media-player`, `elevator` |
+| Compound state `{ }` | `player`, `call`, `reader` |
+| `Parent.Child` in transitions and hooks | `reader` |
 | `@parallel` / `region` | `print-job` |
 | `@import` + `=>` fork | `ble-scale`, `ble-heart-rate`, `ble-blender` |
 | `@on Mach::State` | `ble-scale`, `ble-heart-rate` |

@@ -2,6 +2,18 @@
 
 ## 0.6.0
 
+### Added
+
+- **Transitions to and from a nested state**: `Closed -> search -> Open.Searching`, and `Open.Searching -> found -> …`
+  outside the braces. `@entry`, `@exit` and `@on` accept `Open.Searching` too.
+
+### Fixed
+
+- A transition written outside the braces from a nested state's short name generated an event that was always refused.
+- An unknown state in a transition between nested states, or in `@on`, is an error. It was accepted.
+
+## 0.6.0
+
 ### Breaking
 
 - **Guards receive the values of their events**, as actions do: those that every event using the guard carries. In
