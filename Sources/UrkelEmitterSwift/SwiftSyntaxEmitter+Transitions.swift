@@ -359,13 +359,18 @@ extension SwiftSyntaxEmitter {
         return methods
     }
 
+    /// The transitions that are tried: none after the first one without a guard, or with `[else]`.
+    private static func reachable(_ group: [TransitionStmt]) -> ArraySlice<TransitionStmt> {
+        group.firstIndex { $0.guard == nil || $0.guard == .else }.map { group[...$0] } ?? group[...]
+    }
+
     /// One consuming method. Without guards it returns the next phase; with guards, the combined state, and it stays
     /// in the current phase when no guard matches.
     private func transitionMethod(
         _ name: String, params: [Parameter], group: [TransitionStmt], from origin: Origin, doc: [String]?,
         inPlace: [String] = [], in file: EmitPlan
     ) -> [String] {
-        let moves = group.compactMap { transition -> (TransitionStmt, Move)? in
+        let moves = Self.reachable(group).compactMap { transition -> (TransitionStmt, Move)? in
             guard let destination = transition.destination else { return nil }
             return (transition, Move(
                 destination: destination.name, effect: file.effectName(for: transition), params: params,
@@ -615,11 +620,11 @@ extension SwiftSyntaxEmitter {
 
     /// What the method of one phase takes for `event`.
     func parameters(of event: EventDecl, _ transitions: [TransitionStmt], from origin: Origin, in file: EmitPlan) -> [Parameter] {
-        let moves = transitions.filter { $0.arrow == .standard && $0.event == .event(event) }.compactMap { transition in
+        let group = transitions.filter { $0.arrow == .standard && $0.event == .event(event) }
+        let moves = Self.reachable(group).compactMap { transition in
             transition.destination.map { Move(destination: $0.name, params: event.params) }
         }
-        // A pure machine has no guards, so only its first transition counts.
-        return signature(file.isPure ? Array(moves.prefix(1)) : moves, params: event.params, from: origin, in: file)
+        return signature(moves, params: event.params, from: origin, in: file)
     }
 
     /// Every timer of the machine, and the moves they make, in the order of the states.
@@ -754,7 +759,7 @@ extension SwiftSyntaxEmitter {
         _ method: String, params: [Parameter], group: [TransitionStmt], from origin: Origin, list: inout [Parameter],
         in file: EmitPlan
     ) -> [String] {
-        let moves = group.compactMap { $0.destination.map { Move(destination: $0.name, params: params) } }
+        let moves = Self.reachable(group).compactMap { $0.destination.map { Move(destination: $0.name, params: params) } }
         let params = signature(moves, params: params, from: origin, in: file)
         for param in params where !list.contains(where: { $0.label == param.label }) { list.append(param) }
         let call = "try await _machine._copy().\(method)(\(forwarded(params)))"

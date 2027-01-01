@@ -33,6 +33,7 @@ Found by the new fuzzer, `Fuzz/` (see `docs/fuzzing.md`):
   named `None` with data.
 - `Idle -> fail -> Failed` and `Busy -> fail(reason: String) -> Failed` generated the same method of the combined state twice. It
   is now one method for both.
+- A transition that is never tried, after one without a guard, still made the method ask for the data of its destination.
 - A reaction that only names a final state, `@on Scanner::Ready, Gone -> Off`, generated code with a warning.
 - Names that Swift can't tell apart are an error that says so: an event without values and the data of its state, two events of a
   state that need the same values, data named `self`, and a state named `Type` in a `@pure` machine.

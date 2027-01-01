@@ -25,7 +25,8 @@ struct TransitionStmtParser: Parser {
             // Try to parse state ref
             let end = input.identifierEnd(allowing: ".")
             let name = String(input[..<end])
-            guard !name.isEmpty, name.first!.isLetter || name.first! == "_" else {
+            // Inside braces, `state` starts a declaration.
+            guard name.startsIdentifier, !["init", "state", "final"].contains(name) else {
                 input = original
                 return nil
             }

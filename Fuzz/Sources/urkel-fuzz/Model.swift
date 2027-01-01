@@ -229,9 +229,10 @@ struct Model {
         return (leavable.contains { timed.contains($0.name) } ? ["startTimer"] : []) + parents.map { "start\($0)Timer" }
     }
 
-    /// Without a guard, the first branch is the only one.
+    /// Nothing is tried after a branch without a guard, or with `[else]`.
     private func reached(_ branches: [Branch]) -> [Branch] {
-        branches.first?.transition.guard == nil ? Array(branches.prefix(1)) : branches
+        let last = branches.firstIndex { $0.transition.guard == nil || $0.transition.guard == .else }
+        return last.map { Array(branches[...$0]) } ?? branches
     }
 
     /// `fail` and `fail(reason: String)` in one machine are `fail` and `failReason`.

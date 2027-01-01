@@ -73,6 +73,7 @@ struct FuzzingTests {
 
     @Test("What can't be read is an error on its line, not skipped", arguments: [
         ("  Idle -> send(reason: String -> Done", 6, "Unbalanced parentheses"),
+        ("  state-> Done", 6, "Expected a transition"),
         ("  Idle -> send(reason: ) -> Done", 6, "Expected a type after 'reason:'"),
         ("  Idle -> send(: String) -> Done", 6, "Expected a name before ':'"),
         ("  Idle -> send [] -> Done", 6, "Expected a guard's name or 'else'"),
@@ -154,6 +155,24 @@ struct FuzzingTests {
                   Idle -> fail(reason: String) -> Failed
                 """)
         }
+    }
+
+    @Test("A transition that is never tried asks for nothing")
+    func shadowedTransitions() throws {
+        let machine = try emit("""
+            machine Reader
+            @states
+              init Closed
+              state Open {
+                init Loading
+                state(page: Int) Reading
+                Loading -> always -> Closed
+              }
+            @transitions
+              Closed -> open -> Open
+              Open -> always -> Open.Reading
+            """).stateMachine
+        #expect(machine.contains("mutating func autoTransition() async throws"))
     }
 
     @Test("A reaction that only names a final state changes nothing")
