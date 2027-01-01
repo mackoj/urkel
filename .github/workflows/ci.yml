@@ -70,6 +70,7 @@ jobs:
           persist-credentials: false
       - name: Use swift-serialization 0.1.0
         if: matrix.version == 'minimum'
-        run: swift package resolve swift-serialization --version 0.1.0
+        # Only a resolved package can be pinned.
+        run: swift package resolve && swift package resolve swift-serialization --version 0.1.0
       - name: Test
         run: swift test --filter SerializationTests
