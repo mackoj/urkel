@@ -8,6 +8,17 @@ extension SwiftSyntaxEmitter {
     /// emitting a machine cubic in its number of transitions. The members the emitter reads from a file have the
     /// same names here, so the emitter reads a plan where it used to read the file.
     struct EmitPlan {
+        /// A closure that the user provides.
+        struct Effect {
+            enum Kind { case transition, action, `guard` }
+
+            /// Its name in the effects struct.
+            let name: String
+            let kind: Kind
+            /// What it receives after the context.
+            let params: [Parameter]
+        }
+
         let machineName: String
         let contextType: String?
         let docComments: [DocComment]
@@ -25,22 +36,24 @@ extension SwiftSyntaxEmitter {
         let simpleStatesByName: [String: SimpleStateDecl]
         /// Top-level transitions by the name of their source state, in source order.
         let outgoing: [String: [TransitionStmt]]
-        /// Every closure the machine stores for a transition, in the order they are first used.
-        let closureInfos: [TransitionClosureInfo]
-        private let closurePropNames: Set<String>
-        let actionNames: [String]
-        let guardNames: [String]
+        /// Everything the machine asks of its user: transitions, then actions, then guards, in the order of first use.
+        let effects: [Effect]
+        private let actions: [String: Effect]
+        private let guards: [String: Effect]
         let statesWithData: [SimpleStateDecl]
-        /// Whether a payload, a state's data or the context is a Foundation type.
-        let usesFoundationTypes: Bool
+        /// Whether the machine's file, and the client's, name a Foundation type or are told to import it.
+        let machineNeedsFoundation: Bool
+        let clientNeedsFoundation: Bool
         let statesWithTimers: [SimpleStateDecl]
         let timerStateNames: Set<String>
         let subMachineImports: [ImportDecl]
         let entryActions: [String: [String]]
         let exitActions: [String: [String]]
         /// `source.event` pairs whose top-level, standard-arrow transitions include a guarded one: each of their
-        /// transitions stores its own closure, named after its destination.
+        /// transitions has its own effect, named after its destination.
         private let guardedEvents: Set<SourceEvent>
+        /// The effect names of the events that exist with several payloads.
+        private let overloadedEvents: [EventKey: String]
 
         init(_ file: UrkelFile) {
             machineName = file.machineName
@@ -83,77 +96,58 @@ extension SwiftSyntaxEmitter {
             self.statesWithTimers = statesWithTimers
             timerStateNames = Set(statesWithTimers.map(\.name))
             statesWithData = simpleStates.filter { !$0.params.isEmpty }
-            let events = allTransitions.flatMap { t -> [Parameter] in
-                // An output event has no generated method yet, so its payload is in no signature.
-                guard case .event(let event) = t.event, !t.isOutputEvent else { return [] }
-                return event.params
-            }
-            let types = (events + simpleStates.flatMap(\.params)).map(\.typeExpr) + [file.contextType].compactMap { $0 }
-            usesFoundationTypes = types.contains { type in
-                type.split { !$0.isLetter && !$0.isNumber }.contains { Self.foundationTypes.contains(String($0)) }
+
+            let overloadedEvents = Self.overloadedEvents(in: allTransitions)
+            self.overloadedEvents = overloadedEvents
+            var names = Set<String>()
+            var effects: [Effect] = []
+            for t in allTransitions where t.arrow == .standard && t.destination != nil {
+                let name = Self.effectName(for: t, guardedEvents: guardedEvents, overloadedEvents: overloadedEvents)
+                guard names.insert(name).inserted else { continue }
+                var params: [Parameter] = []
+                if case .event(let event) = t.event { params = event.params }
+                effects.append(Effect(name: name, kind: .transition, params: params))
             }
 
-            var seen = Set<String>()
-            var closureInfos: [TransitionClosureInfo] = []
-            for t in allTransitions {
-                // Standard event transitions
-                if case .event(let ev) = t.event, t.arrow == .standard {
-                    let propName = Self.transitionPropName(for: t, guardedEvents: guardedEvents)
-                    if seen.insert(propName).inserted {
-                        closureInfos.append(TransitionClosureInfo(
-                            event: ev.name,
-                            propName: propName,
-                            params: ev.params.map { Parameter(label: $0.label, typeExpr: $0.typeExpr) }
-                        ))
-                    }
-                }
-                // Eventless transitions share one closure per destination
-                if t.event == .always, t.arrow == .standard, t.destination != nil {
-                    let propName = Self.transitionPropName(for: t, guardedEvents: guardedEvents)
-                    if seen.insert(propName).inserted {
-                        closureInfos.append(TransitionClosureInfo(
-                            event: String(propName.dropFirst()), propName: propName, params: []))
-                    }
-                }
-                // Timer transitions — closure takes (Ctx) -> Ctx with no event params
-                if case .timer(_) = t.event, t.arrow == .standard, let dest = t.destination {
-                    let propName = "_timerTo\(typeName(from: dest.name))"
-                    if seen.insert(propName).inserted {
-                        closureInfos.append(TransitionClosureInfo(
-                            event: "timerTo\(typeName(from: dest.name))",
-                            propName: propName,
-                            params: []
-                        ))
-                    }
-                }
+            /// An event, an action and a guard may share a name in the source.
+            func unique(_ name: String, suffix: String) -> String {
+                let name = variableName(from: typeName(from: name))
+                return names.insert(name).inserted ? name : "\(name)\(suffix)"
             }
-            self.closureInfos = closureInfos
-            closurePropNames = seen
+            let (actionNames, actionParams) = Self.actions(in: file, transitions: allTransitions)
+            var actions: [String: Effect] = [:]
+            for name in actionNames {
+                let effect = Effect(name: unique(name, suffix: "Action"), kind: .action, params: actionParams[name] ?? [])
+                actions[name] = effect
+                effects.append(effect)
+            }
+            self.actions = actions
 
-            var actionNames: [String] = []
-            var seenActions = Set<String>()
-            for t in allTransitions {
-                for a in (t.action?.actions ?? []) where seenActions.insert(a).inserted { actionNames.append(a) }
-            }
-            for hook in file.entryExitHooks {
-                for a in hook.actions where seenActions.insert(a).inserted { actionNames.append(a) }
-            }
-            for r in reactiveStmts {
-                for a in (r.action?.actions ?? []) where seenActions.insert(a).inserted { actionNames.append(a) }
-            }
-            self.actionNames = actionNames
-
-            var guardNames: [String] = []
-            var seenGuards = Set<String>()
+            var guards: [String: Effect] = [:]
             for t in allTransitions {
                 switch t.guard {
-                case .named(let n), .negated(let n):
-                    if seenGuards.insert(n).inserted { guardNames.append(n) }
+                case .named(let name), .negated(let name):
+                    guard guards[name] == nil else { continue }
+                    let effect = Effect(name: unique(name, suffix: "Guard"), kind: .guard, params: [])
+                    guards[name] = effect
+                    effects.append(effect)
                 case .else, nil:
                     break
                 }
             }
-            self.guardNames = guardNames
+            self.guards = guards
+            self.effects = effects
+
+            let importsFoundation = file.imports.contains { $0.name == "Foundation" }
+            let context = [file.contextType].compactMap { $0 }
+            let payloads = allTransitions.flatMap { t -> [Parameter] in
+                if case .event(let event) = t.event { event.params } else { [] }
+            }
+            machineNeedsFoundation = importsFoundation
+                || Self.nameFoundation((payloads + simpleStates.flatMap(\.params)).map(\.typeExpr) + context)
+            clientNeedsFoundation = importsFoundation
+                || Self.nameFoundation(
+                    (effects.flatMap(\.params) + (file.initState?.params ?? [])).map(\.typeExpr) + context)
 
             var entryActions: [String: [String]] = [:]
             var exitActions: [String: [String]] = [:]
@@ -175,40 +169,93 @@ extension SwiftSyntaxEmitter {
             subMachineImports = file.imports.filter { referenced.contains($0.name) }
         }
 
+        /// Every action, in the order of first use, with the values it receives: those that each event triggering it
+        /// carries. A hook, a timer or `always` carries none.
+        private static func actions(in file: UrkelFile, transitions: [TransitionStmt])
+            -> (names: [String], params: [String: [Parameter]])
+        {
+            var names: [String] = []
+            var params: [String: [Parameter]] = [:]
+            func use(_ actions: [String], with values: [Parameter]) {
+                for action in actions {
+                    if let known = params[action] {
+                        params[action] = known.filter(values.contains)
+                    } else {
+                        names.append(action)
+                        params[action] = values
+                    }
+                }
+            }
+            for t in transitions {
+                var values: [Parameter] = []
+                if case .event(let event) = t.event { values = event.params }
+                use(t.action?.actions ?? [], with: values)
+            }
+            for hook in file.entryExitHooks { use(hook.actions, with: []) }
+            for reaction in file.reactiveStmts { use(reaction.action?.actions ?? [], with: []) }
+            return (names, params)
+        }
+
+        private static func nameFoundation(_ types: [String]) -> Bool {
+            types.contains { type in
+                type.split { !$0.isLetter && !$0.isNumber }.contains { name in
+                    foundationTypes.contains(String(name)) || name.hasPrefix("NS") || name.hasPrefix("URL")
+                }
+            }
+        }
+
+        /// The common ones. For another, the machine says `@import Foundation`.
         private static let foundationTypes: Set<String> = [
-            "AttributedString", "Bundle", "Calendar", "CharacterSet", "Data", "Date", "DateComponents", "DateInterval",
-            "Decimal", "HTTPURLResponse", "IndexPath", "IndexSet", "Locale", "Measurement", "Notification",
-            "NSError", "Progress", "TimeInterval", "TimeZone", "URL", "URLComponents", "URLError", "URLRequest",
-            "URLResponse", "URLSession", "UUID",
+            "AttributedString", "Bundle", "CGFloat", "CGPoint", "CGRect", "CGSize", "Calendar", "CharacterSet", "Data",
+            "Date", "DateComponents", "DateInterval", "Decimal", "FileHandle", "FileManager", "HTTPURLResponse",
+            "IndexPath", "IndexSet", "JSONDecoder", "JSONEncoder", "Locale", "LocalizedError", "Measurement",
+            "Notification", "Process", "Progress", "TimeInterval", "TimeZone", "UUID", "UserDefaults",
         ]
 
-        /// The property that stores the closure for transition `t`.
-        func transitionPropName(for t: TransitionStmt) -> String {
-            Self.transitionPropName(for: t, guardedEvents: guardedEvents)
+        /// The effect that transition `t` runs.
+        func effectName(for t: TransitionStmt) -> String {
+            Self.effectName(for: t, guardedEvents: guardedEvents, overloadedEvents: overloadedEvents)
         }
 
-        private static func transitionPropName(for t: TransitionStmt, guardedEvents: Set<SourceEvent>) -> String {
-            guard case .event(let ev) = t.event, case .state(let ref) = t.source else {
-                return "_alwaysTo\(typeName(from: t.destination?.name ?? ""))"
+        private static func effectName(
+            for t: TransitionStmt, guardedEvents: Set<SourceEvent>, overloadedEvents: [EventKey: String]
+        ) -> String {
+            let destination = typeName(from: t.destination?.name ?? "")
+            guard case .event(let event) = t.event else {
+                return t.event == .always ? "alwaysTo\(destination)" : "timerTo\(destination)"
             }
-            if guardedEvents.contains(SourceEvent(source: ref.name, event: ev.name)), let dest = t.destination {
-                return "_\(variableName(from: typeName(from: ev.name)))To\(typeName(from: dest.name))"
-            } else {
-                return closurePropertyName(for: ev.name, params: ev.params.map { Parameter(label: $0.label, typeExpr: $0.typeExpr) })
+            let name = overloadedEvents.isEmpty ? event.name : overloadedEvents[EventKey(event)] ?? event.name
+            guard case .state(let ref) = t.source,
+                guardedEvents.contains(SourceEvent(source: ref.name, event: event.name))
+            else { return name }
+            return "\(name)To\(destination)"
+        }
+
+        /// `fail` and `fail(reason: String)` need two effects: `fail` and `failReason`. The types are added when the
+        /// labels are the same too.
+        private static func overloadedEvents(in transitions: [TransitionStmt]) -> [EventKey: String] {
+            var payloads: [String: [EventDecl]] = [:]
+            for t in transitions where t.arrow == .standard {
+                guard case .event(let event) = t.event, payloads[event.name]?.contains(event) != true else { continue }
+                payloads[event.name, default: []].append(event)
             }
+            var names: [EventKey: String] = [:]
+            for events in payloads.values where events.count > 1 {
+                for event in events {
+                    let labels = event.params.map(\.label)
+                    let isAmbiguous = events.contains { $0 != event && $0.params.map(\.label) == labels }
+                    names[EventKey(event)] = event.params.reduce(into: event.name) { name, param in
+                        name += typeName(from: param.label)
+                        if isAmbiguous { name += typeName(from: param.typeExpr) }
+                    }
+                }
+            }
+            return names
         }
 
-        /// The property that stores an action's closure. An event may have the same name as an action.
-        func actionProperty(_ name: String) -> String {
-            let property = actionPropertyName(for: name)
-            return closurePropNames.contains(property) ? "\(property)Action" : property
-        }
+        func action(_ name: String) -> Effect { actions[name] ?? Effect(name: name, kind: .action, params: []) }
 
-        /// The property that stores a guard's closure. An event or an action may have the same name as a guard.
-        func guardProperty(_ name: String) -> String {
-            let property = guardPropertyName(for: name)
-            return closurePropNames.contains(property) || actionNames.contains(name) ? "\(property)Guard" : property
-        }
+        func `guard`(_ name: String) -> Effect { guards[name] ?? Effect(name: name, kind: .guard, params: []) }
 
         /// The file's transitions with each `*` source written out for every state that can be left (US-1.18). A state
         /// that handles the event itself keeps its own transition.
@@ -231,6 +278,16 @@ extension SwiftSyntaxEmitter {
                         source: .state(StateRef(source)), arrow: t.arrow, event: t.event, guard: t.guard,
                         destination: t.destination, fork: t.fork, action: t.action, docComments: t.docComments)
                 }
+            }
+        }
+
+        private struct EventKey: Hashable {
+            let name: String
+            let params: [String]
+
+            init(_ event: EventDecl) {
+                name = event.name
+                params = event.params.flatMap { [$0.label, $0.typeExpr] }
             }
         }
 

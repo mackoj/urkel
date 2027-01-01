@@ -28,7 +28,7 @@ public enum GeneratedAccessLevel: String, Sendable, Codable {
 /// try files.stateMachine.write(to: url, atomically: true, encoding: .utf8)
 /// ```
 ///
-/// The generated code imports only Foundation. Pass `dependencyClient: true` to also register the client with
+/// The generated code imports Foundation only when the machine names one of its types. Pass `dependencyClient: true` to also register the client with
 /// [swift-dependencies](https://github.com/pointfreeco/swift-dependencies), which the target must then link.
 ///
 /// The emitter holds only its options, so one value can be shared across tasks.
@@ -49,9 +49,10 @@ public struct SwiftSyntaxEmitter: Sendable {
     /// Emits the machine and its client, plus the dependency registration when `dependencyClient` is set, and
     /// validates each file.
     ///
-    /// - Throws: `SwiftSyntaxEmitterError` only (typed throws, SE-0413).
+    /// - Throws: `SwiftSyntaxEmitterError.unsupported` for a part of the language that generates nothing in Swift.
     public func emit(file: UrkelFile) throws(SwiftSyntaxEmitterError) -> EmittedFiles {
         let plan = EmitPlan(file)
+        try checkSupport(of: file, plan: plan)
         let sm  = withAccessLevel(emitStateMachineSource(for: plan))
         let cl  = withAccessLevel(emitClientSource(for: plan))
         let dep = dependencyClient ? withAccessLevel(emitDependencySource(for: plan)) : nil
@@ -90,16 +91,17 @@ public struct SwiftSyntaxEmitter: Sendable {
     // MARK: - Imports
 
     /// A type from an imported module may appear in a public signature, so its import is public: a client may build
-    /// with `InternalImportsByDefault` (SE-0409). An unused public import is a warning, so Foundation is public only
-    /// when the machine names one of its types.
-    private func emitImportsBlock(for file: EmitPlan, dependencies: Bool = false) -> String {
+    /// with `InternalImportsByDefault` (SE-0409). An unused public import is a warning, so each file imports
+    /// Foundation only when it names one of its types.
+    private func emitImportsBlock(for file: EmitPlan, foundation: Bool, dependencies: Bool = false) -> String {
+        let level = dependencies ? "" : "public "
         var lines: [String] = []
         if dependencies { lines.append("public import Dependencies") }
-        lines.append(!dependencies && file.usesFoundationTypes ? "public import Foundation" : "import Foundation")
+        if foundation { lines.append("\(level)import Foundation") }
         // A sub-machine is generated in the same module; the other imports are Swift modules.
         let skipped = Set(file.subMachineImports.map(\.name) + ["Foundation", "Dependencies"])
         for name in file.imports.map(\.name) where !skipped.contains(name) {
-            lines.append(dependencies ? "import \(name)" : "public import \(name)")
+            lines.append("\(level)import \(name)")
         }
         return lines.joined(separator: "\n")
     }
@@ -125,7 +127,7 @@ public struct SwiftSyntaxEmitter: Sendable {
         return """
         // MARK: - \(machineTN) Phases
 
-        /// Phase markers for \(machineTN)Machine.
+        /// Phase markers for \(machineTypeName(for: file.machineName)).
         /// Use `\(ns).Xxx` as the phantom `Phase` type argument.
         public enum \(ns) {
         \(cases)
@@ -208,123 +210,61 @@ public struct SwiftSyntaxEmitter: Sendable {
     func emitMachineStruct(for file: EmitPlan) -> String {
         let machineTN   = typeName(from: file.machineName)
         let structName  = machineTypeName(for: file.machineName)
-        let hasContext  = file.contextType != nil
-        let ctx         = file.contextType ?? "Void"
-        let closureInfos = allTransitionClosureInfos(in: file)
-        let actionNames  = uniqueActionNames(in: file)
-        let guardNames   = uniqueGuardNames(in: file)
-        let sdStates     = statesWithData(in: file)
-        let hasStateData = !sdStates.isEmpty
-        let sdEnumName   = stateDataEnumName(for: file.machineName)
-        let hasTimerPhases = hasTimers(in: file)
 
-        var lines: [String] = []
-        lines.append("// MARK: - \(machineTN) State Machine")
-        lines.append("")
-        if hasTimerPhases { lines.append(timerType(for: file)) }
+        var properties: [(name: String, type: String, defaultValue: String)] = []
+        if let context = file.contextType { properties.append(("_context", context, "")) }
+        if !file.statesWithData.isEmpty {
+            properties.append(("_stateData", stateDataEnumName(for: file.machineName), ""))
+        }
+        properties.append(("_effects", effectsTypeName(for: file.machineName), ""))
+        for machine in file.subMachineImports.map(\.name) {
+            properties.append((subMachineProperty(machine), "\(subMachineTypeName(machine, in: file))?", " = nil"))
+            properties.append((
+                "_make\(typeName(from: machine))", "@Sendable () -> \(stateEnumTypeName(for: machine))", ""))
+        }
+
+        var lines: [String] = ["// MARK: - \(machineTN) State Machine", ""]
+        if hasTimers(in: file) { lines.append(timerType(for: file)) }
+        for machine in file.subMachineImports.map(\.name) { lines.append(subMachineType(machine, in: file)) }
         let documentation = file.docComments.isEmpty ? [] : file.docComments.map(\.text) + [""]
         lines.append("""
         \(docLines(documentation, indent: 0))/// A type-safe, move-only \(machineTN) state machine.
         ///
-        /// The current phase is encoded in the `Phase` phantom type parameter.
-        /// Transition methods are only available in the matching phase —
-        /// invalid transitions are compile-time errors.
+        /// The phase is the `Phase` type parameter, and each phase has only its own transitions: an invalid one doesn't
+        /// compile. `\(clientTypeName(for: file.machineName)).start` builds one.
         ///
-        /// A transition consumes the machine. If it throws, the machine is gone, and the `@exit` hooks of the
-        /// phase it was leaving have already run.
+        /// A transition consumes the machine. If its effect throws, the machine is gone and no hook or action has run:
+        /// hold a `\(stateEnumTypeName(for: file.machineName))` to stay in the phase and try again.
         public struct \(structName)<Phase>: ~Copyable, Sendable {
         """)
-
-        if hasContext {
-            lines.append("    fileprivate let _context: \(ctx)")
+        if hasTimers(in: file) { properties.append(("_timer", "\(timerTypeName(for: file))?", " = nil")) }
+        for (name, type, _) in properties {
+            // The timer is set once the machine is in its phase.
+            lines.append("    fileprivate \(name == "_timer" ? "var" : "let") \(name): \(type)")
         }
-        if hasStateData {
-            lines.append("    fileprivate let _stateData: \(sdEnumName)")
-        }
-        if hasTimerPhases {
-            lines.append("    fileprivate var _timer: \(timerTypeName(for: file))?")
-        }
-        for info in closureInfos {
-            lines.append("    fileprivate let \(info.propName): \(info.closureTypeStr(ctx: hasContext ? ctx : nil))")
-        }
-        for name in actionNames {
-            let prop = file.actionProperty(name)
-            let t    = hasContext ? "@Sendable (\(ctx)) async -> Void" : "@Sendable () async -> Void"
-            lines.append("    fileprivate let \(prop): \(t)")
-        }
-        for name in guardNames {
-            let prop = file.guardProperty(name)
-            let t    = hasContext ? "@Sendable (\(ctx)) async -> Bool" : "@Sendable () async -> Bool"
-            lines.append("    fileprivate let \(prop): \(t)")
-        }
-
-        // Sub-machine properties (US-5.11)
-        let subImports = subMachineImports(in: file)
-        for imp in subImports {
-            let varN   = stateCaseName(for: imp.name)
-            let stateT = stateEnumTypeName(for: imp.name)
-            let typN   = typeName(from: imp.name)
-            lines.append("    fileprivate var _\(varN)State: \(stateT)?")
-            lines.append("    fileprivate let _make\(typN): @Sendable () -> \(stateT)")
-        }
-
-
-        // init
-        var initParts: [String] = []
-        if hasContext { initParts.append("        _context: \(ctx)") }
-        if hasStateData { initParts.append("        _stateData: \(sdEnumName) = .none") }
-        for info in closureInfos {
-            initParts.append("        \(info.propName): @escaping \(info.closureTypeStr(ctx: hasContext ? ctx : nil))")
-        }
-        for name in actionNames {
-            let prop = file.actionProperty(name)
-            let t    = hasContext ? "@Sendable (\(ctx)) async -> Void" : "@Sendable () async -> Void"
-            initParts.append("        \(prop): @escaping \(t)")
-        }
-        for name in guardNames {
-            let prop = file.guardProperty(name)
-            let t    = hasContext ? "@Sendable (\(ctx)) async -> Bool" : "@Sendable () async -> Bool"
-            initParts.append("        \(prop): @escaping \(t)")
-        }
-        // Sub-machine init params (US-5.11)
-        for imp in subImports {
-            let varN   = stateCaseName(for: imp.name)
-            let stateT = stateEnumTypeName(for: imp.name)
-            let typN   = typeName(from: imp.name)
-            initParts.append("        _\(varN)State: consuming \(stateT)? = nil")
-            initParts.append("        _make\(typN): @escaping @Sendable () -> \(stateT)")
-        }
-
         lines.append("")
         lines.append("    internal init(")
-        lines.append(initParts.joined(separator: ",\n"))
+        lines.append(properties.map { name, type, defaultValue in
+            "        \(name): \(type.hasPrefix("@Sendable") ? "@escaping " : "")\(type)\(defaultValue)"
+        }.joined(separator: ",\n"))
         lines.append("    ) {")
-        if hasContext { lines.append("        self._context = _context") }
-        if hasStateData { lines.append("        self._stateData = _stateData") }
-        for info in closureInfos { lines.append("        self.\(info.propName) = \(info.propName)") }
-        for name in actionNames {
-            let p = file.actionProperty(name)
-            lines.append("        self.\(p) = \(p)")
-        }
-        for name in guardNames {
-            let p = file.guardProperty(name)
-            lines.append("        self.\(p) = \(p)")
-        }
-        // Sub-machine assignments (US-5.11)
-        for imp in subImports {
-            let varN = stateCaseName(for: imp.name)
-            let typN = typeName(from: imp.name)
-            lines.append("        self._\(varN)State = _\(varN)State")
-            lines.append("        self._make\(typN) = _make\(typN)")
-        }
+        for (name, _, _) in properties { lines.append("        self.\(name) = \(name)") }
         lines.append("    }")
+        lines.append("""
 
-        if hasContext {
-            lines.append("")
+            /// The same machine, for a transition that may fail: the original is replaced only when it succeeds.
+            fileprivate borrowing func _copy() -> Self {
+                Self(
+        \(properties.map { "            \($0.name): \($0.name)" }.joined(separator: ",\n"))
+                )
+            }
+        """)
+        if let context = file.contextType {
             lines.append("""
+
                 /// Read-only access to the context without consuming the machine.
                 public borrowing func withContext<R>(
-                    _ body: (borrowing \(ctx)) throws -> R
+                    _ body: (borrowing \(context)) throws -> R
                 ) rethrows -> R {
                     try body(_context)
                 }
@@ -372,8 +312,10 @@ public struct SwiftSyntaxEmitter: Sendable {
         let enumDecl = """
         // MARK: - \(machineTN) Combined State
 
-        /// Runtime-erasure wrapper over all \(machineTN) phases.
-        /// Use when the current phase is not statically known.
+        /// A \(machineTN) machine whose phase is known only at run time.
+        ///
+        /// Each event changes it in place. An event that the phase doesn't handle throws `\(refusalTypeName(for: file.machineName))`, and after
+        /// any error the machine is where it was.
         public enum \(enumName): ~Copyable, Sendable {
         \(cases)\(initDecl)
         }
@@ -421,177 +363,91 @@ public struct SwiftSyntaxEmitter: Sendable {
         }
         """
 
-        return [enumDecl, ext].joined(separator: "\n\n")
+        return [emitRefusal(for: file), enumDecl, ext].filter { !$0.isEmpty }.joined(separator: "\n\n")
     }
 
-    // MARK: - Client Runtime (US-5.3 + 5.6–5.7)
+    // MARK: - Effects (US-5.3 + 5.6–5.7)
 
-    func emitClientRuntime(for file: EmitPlan) -> String {
-        let runtimeN    = runtimeTypeName(for: file.machineName)
-        let machineTN   = typeName(from: file.machineName)
-        let hasContext   = file.contextType != nil
-        let ctx          = file.contextType ?? "Void"
-        let infos        = allTransitionClosureInfos(in: file)
-        let actionNames  = uniqueActionNames(in: file)
-        let guardNames   = uniqueGuardNames(in: file)
-        let initParams   = file.initState?.params ?? []
+    func emitEffects(for file: EmitPlan) -> String {
+        let machineTN = typeName(from: file.machineName)
+        let context = file.contextType
+        let properties = file.effects.map { effect -> String in
+            let inputs = [context].compactMap { $0 } + effect.params.map { "_ \($0.label): \($0.typeExpr)" }
+            let ignored = Array(repeating: "_", count: effect.params.count)
+            let result: String
+            let value: String
+            switch effect.kind {
+            case .transition:
+                result = "async throws -> \(context ?? "Void")"
+                value = context == nil ? "" : "context"
+            case .action: (result, value) = ("async -> Void", "")
+            case .guard: (result, value) = ("async -> Bool", "false")
+            }
+            let names = (context == nil ? [] : [value == "context" ? "context" : "_"]) + ignored
+            let header = names.isEmpty ? "" : " \(names.joined(separator: ", ")) in"
+            let noop = "{\(header)\(value.isEmpty ? "" : " \(value)")\(header.isEmpty && value.isEmpty ? "" : " ")}"
+            return "    public var \(effect.name): @Sendable (\(inputs.joined(separator: ", "))) \(result) = \(noop)"
+        }
+        return """
+        // MARK: - \(machineTN) Effects
 
-        var lines: [String] = ["// MARK: - \(machineTN) Runtime Builder", ""]
-        lines.append("/// Provides individual hooks for constructing a \(machineTN)Client.")
-        lines.append("public struct \(runtimeN): Sendable {")
-
-        if hasContext {
-            let pTypes = initParams.map(\.typeExpr).joined(separator: ", ")
-            let initType = pTypes.isEmpty
-                ? "@Sendable () -> \(ctx)"
-                : "@Sendable (\(pTypes)) -> \(ctx)"
-            lines.append("    public typealias InitialContextBuilder = \(initType)")
+        /// What a \(machineTN) machine does besides changing phase. Nothing by default: set the ones you need.
+        ///
+        /// A transition's effect runs first\(context == nil ? "" : " and returns the next context"). If it throws, the transition doesn't happen. Then come the
+        /// `@exit` hooks, the actions and the `@entry` hooks. A guard is false by default.
+        public struct \(effectsTypeName(for: file.machineName)): Sendable {
+        \((properties + ["", "    public init() {}"]).joined(separator: "\n"))
         }
-        for info in infos {
-            lines.append("    public typealias \(info.aliasName) = \(info.closureTypeStr(ctx: hasContext ? ctx : nil))")
-        }
-        for name in actionNames {
-            let alias = typeName(from: name) + "Action"
-            let t     = hasContext ? "@Sendable (\(ctx)) async -> Void" : "@Sendable () async -> Void"
-            lines.append("    public typealias \(alias) = \(t)")
-        }
-        for name in guardNames {
-            let alias = typeName(from: name) + "Guard"
-            let t     = hasContext ? "@Sendable (\(ctx)) async -> Bool" : "@Sendable () async -> Bool"
-            lines.append("    public typealias \(alias) = \(t)")
-        }
-
-        if hasContext { lines.append("    public let initialContext: InitialContextBuilder") }
-        for info in infos { lines.append("    public let \(info.runtimePropName): \(info.aliasName)") }
-        for name in actionNames {
-            let alias = typeName(from: name) + "Action"
-            let prop  = variableName(from: alias)
-            lines.append("    public let \(prop): \(alias)")
-        }
-        for name in guardNames {
-            let alias = typeName(from: name) + "Guard"
-            let prop  = variableName(from: alias)
-            lines.append("    public let \(prop): \(alias)")
-        }
-
-        // init
-        var initArgs: [String] = []
-        if hasContext { initArgs.append("        initialContext: @escaping InitialContextBuilder") }
-        for info in infos { initArgs.append("        \(info.runtimePropName): @escaping \(info.aliasName)") }
-        for name in actionNames {
-            let alias = typeName(from: name) + "Action"
-            let prop  = variableName(from: alias)
-            initArgs.append("        \(prop): @escaping \(alias)")
-        }
-        for name in guardNames {
-            let alias = typeName(from: name) + "Guard"
-            let prop  = variableName(from: alias)
-            initArgs.append("        \(prop): @escaping \(alias)")
-        }
-        lines.append("")
-        lines.append("    public init(")
-        lines.append(initArgs.joined(separator: ",\n"))
-        lines.append("    ) {")
-        if hasContext { lines.append("        self.initialContext = initialContext") }
-        for info in infos { lines.append("        self.\(info.runtimePropName) = \(info.runtimePropName)") }
-        for name in actionNames {
-            let alias = typeName(from: name) + "Action"
-            let prop  = variableName(from: alias)
-            lines.append("        self.\(prop) = \(prop)")
-        }
-        for name in guardNames {
-            let alias = typeName(from: name) + "Guard"
-            let prop  = variableName(from: alias)
-            lines.append("        self.\(prop) = \(prop)")
-        }
-        lines.append("    }")
-        lines.append("}")
-        return lines.joined(separator: "\n")
+        """
     }
 
-    // MARK: - Client Struct + Extension (US-5.3 + 5.6–5.7)
+    // MARK: - Client (US-5.3)
 
     func emitClientStruct(for file: EmitPlan) -> String {
         let clientN    = clientTypeName(for: file.machineName)
+        let effectsN   = effectsTypeName(for: file.machineName)
         let machineTN  = typeName(from: file.machineName)
         let initState  = file.initState?.name ?? "Initial"
         let initParams = file.initState?.params ?? []
-        let labels     = initParams.map(\.label)
         let machines   = file.subMachineImports.map(\.name)
         let retT       = "\(machineTypeName(for: file.machineName))<\(phasePath(for: initState, in: file))>"
 
-        let inputs = initParams.map(\.typeExpr)
-            + machines.map { "@escaping @Sendable () -> \(stateEnumTypeName(for: $0))" }
-        let factoryT = "@Sendable (\(inputs.joined(separator: ", "))) -> \(retT)"
-        let names = labels + machines.map { "make\(typeName(from: $0))" }
-        let header = names.isEmpty ? "" : " \(names.joined(separator: ", ")) in"
+        let inputs = initParams.map { "\($0.label): \($0.typeExpr)" }
+            + machines.map { "make\(typeName(from: $0)): @escaping @Sendable () -> \(stateEnumTypeName(for: $0))" }
 
-        /// Builds the machine in its initial phase, taking each closure from `value`.
-        func machine(context: String, value: (String, String) -> String) -> String {
-            var arguments: [String] = []
-            if file.contextType != nil { arguments.append("_context: \(context)") }
-            if !file.statesWithData.isEmpty {
-                arguments.append("_stateData: \(stateDataValue(initState, params: initParams))")
-            }
-            for info in file.closureInfos {
-                let count = info.params.count
-                let ignored = Array(repeating: "_", count: count)
-                let noop: String
-                if file.contextType != nil {
-                    noop = "{ \((["context"] + ignored).joined(separator: ", ")) in context }"
-                } else {
-                    noop = count == 0 ? "{}" : "{ \(ignored.joined(separator: ", ")) in }"
-                }
-                arguments.append("\(info.propName): \(value(info.runtimePropName, noop))")
-            }
-            let ignoresContext = file.contextType == nil ? "" : "_ in "
-            for name in file.actionNames {
-                let noop = ignoresContext.isEmpty ? "{}" : "{ _ in }"
-                arguments.append("\(file.actionProperty(name)): \(value(variableName(from: typeName(from: name) + "Action"), noop))")
-            }
-            for name in file.guardNames {
-                let noop = "{ \(ignoresContext)false }"
-                arguments.append("\(file.guardProperty(name)): \(value(variableName(from: typeName(from: name) + "Guard"), noop))")
-            }
-            for name in machines {
-                arguments.append("_make\(typeName(from: name)): make\(typeName(from: name))")
-            }
-            return """
-                \(retT)(
-                \(arguments.map { "                \($0)" }.joined(separator: ",\n"))
-                            )
-                """
+        var arguments: [String] = []
+        if file.contextType != nil {
+            arguments.append("_context: context(\(initParams.map(\.label).joined(separator: ", ")))")
         }
+        if !file.statesWithData.isEmpty {
+            arguments.append("_stateData: \(stateDataValue(initState, params: initParams))")
+        }
+        arguments.append("_effects: effects")
+        for name in machines.map({ typeName(from: $0) }) { arguments.append("_make\(name): make\(name)") }
 
-        let noopDeclaration = file.contextType.map {
-            "func noop(context: @escaping @Sendable () -> \($0)) -> Self"
-        } ?? "var noop: Self"
+        let contextT = file.contextType.map { context in
+            "@Sendable (\(initParams.map { "_ \($0.label): \($0.typeExpr)" }.joined(separator: ", "))) -> \(context)"
+        }
+        let contextProperty = contextT.map { "    /// Makes the context of each new machine.\n    public var context: \($0)\n" } ?? ""
+        let contextInput = contextT.map { "context: @escaping \($0), " } ?? ""
+        let contextAssignment = contextT == nil ? "" : "        self.context = context\n"
 
         return """
         // MARK: - \(machineTN) Client
 
-        /// Constructs \(machineTN) state machines. Build a live one with `.fromRuntime(_:)`; use `.noop` in tests.
+        /// Starts \(machineTN) machines that share the same effects. In a test, set only the effects it looks at.
         public struct \(clientN): Sendable {
-            public var makeObserver: \(factoryT)
+        \(contextProperty)    public var effects: \(effectsN)
 
-            public init(makeObserver: @escaping \(factoryT)) {
-                self.makeObserver = makeObserver
-            }
-        }
-
-        extension \(clientN) {
-            /// A client whose transitions only change the phase: no effects, every guard is false.
-            public static \(noopDeclaration) {
-                Self {\(header)
-                    \(machine(context: "context()") { _, noop in noop })
-                }
+            public init(\(contextInput)effects: \(effectsN) = \(effectsN)()) {
+        \(contextAssignment)        self.effects = effects
             }
 
-            /// Assembles a live client from explicitly provided transition closures.
-            public static func fromRuntime(_ runtime: \(runtimeTypeName(for: file.machineName))) -> Self {
-                Self {\(header)
-                    \(machine(context: "runtime.initialContext(\(labels.joined(separator: ", ")))") { name, _ in "runtime.\(name)" })
-                }
+            /// A new machine, in `\(initState)`.
+            public func start(\(inputs.joined(separator: ", "))) -> \(retT) {
+                \(retT)(
+        \(arguments.map { "            \($0)" }.joined(separator: ",\n"))
+                )
             }
         }
         """
@@ -603,7 +459,8 @@ public struct SwiftSyntaxEmitter: Sendable {
         let clientN = clientTypeName(for: file.machineName)
         let keyName = dependencyKeyName(for: file.machineName)
         // swift-dependencies needs a value without arguments, so here the context must have an `init()`.
-        let noop = file.contextType.map { ".noop(context: { \($0)() })" } ?? ".noop"
+        let ignored = (file.initState?.params ?? []).map { _ in "_" }.joined(separator: ", ")
+        let noop = file.contextType.map { ".init(context: { \(ignored.isEmpty ? "" : "\(ignored) in ")\($0)() })" } ?? ".init()"
         return """
         // MARK: - \(typeName(from: file.machineName)) Dependency
 
@@ -627,7 +484,7 @@ public struct SwiftSyntaxEmitter: Sendable {
     private func emitStateMachineSource(for file: EmitPlan) -> String {
         var parts: [String] = [
             fileHeader(for: file),
-            emitImportsBlock(for: file),
+            emitImportsBlock(for: file, foundation: file.machineNeedsFoundation),
             ""
         ]
         let dataEnum = emitStateDataEnum(for: file)
@@ -655,9 +512,9 @@ public struct SwiftSyntaxEmitter: Sendable {
     private func emitClientSource(for file: EmitPlan) -> String {
         let parts: [String] = [
             fileHeader(for: file),
-            emitImportsBlock(for: file),
+            emitImportsBlock(for: file, foundation: file.clientNeedsFoundation),
             "",
-            emitClientRuntime(for: file),
+            emitEffects(for: file),
             "",
             emitClientStruct(for: file)
         ]
@@ -667,7 +524,7 @@ public struct SwiftSyntaxEmitter: Sendable {
     private func emitDependencySource(for file: EmitPlan) -> String {
         let parts: [String] = [
             fileHeader(for: file),
-            emitImportsBlock(for: file, dependencies: true),
+            emitImportsBlock(for: file, foundation: file.clientNeedsFoundation, dependencies: true),
             "",
             emitDependencyConformance(for: file)
         ]
@@ -675,42 +532,6 @@ public struct SwiftSyntaxEmitter: Sendable {
     }
 
     // MARK: - Internal helpers
-
-    struct TransitionClosureInfo: Hashable {
-        let event: String
-        let propName: String
-        let params: [Parameter]
-        /// Derived once: the emitter reads both for every closure in several places.
-        let aliasName: String
-        let runtimePropName: String
-
-        init(event: String, propName: String, params: [Parameter]) {
-            self.event = event
-            self.propName = propName
-            self.params = params
-            let aliasName = "\(typeName(from: String(propName.dropFirst())))Transition"
-            self.aliasName = aliasName
-            runtimePropName = variableName(from: aliasName.replacingOccurrences(of: "Transition", with: "")) + "Transition"
-        }
-
-        func closureTypeStr(ctx: String?) -> String {
-            if let ctx {
-                let inputs = ([ctx] + params.map(\.typeExpr)).joined(separator: ", ")
-                return "@Sendable (\(inputs)) async throws -> \(ctx)"
-            } else if params.isEmpty {
-                return "@Sendable () async throws -> Void"
-            } else {
-                return "@Sendable (\(params.map(\.typeExpr).joined(separator: ", "))) async throws -> Void"
-            }
-        }
-
-        static func == (lhs: Self, rhs: Self) -> Bool { lhs.propName == rhs.propName }
-        func hash(into hasher: inout Hasher) { hasher.combine(propName) }
-    }
-
-    func allTransitionClosureInfos(in file: EmitPlan) -> [TransitionClosureInfo] {
-        file.closureInfos
-    }
 
     // MARK: - State data helpers (US-5.4/5.5)
 
@@ -730,16 +551,6 @@ public struct SwiftSyntaxEmitter: Sendable {
         variableName(from: typeName(from: stateName))
     }
 
-    // MARK: - Action/Guard helpers (US-5.6/5.7)
-
-    func uniqueActionNames(in file: EmitPlan) -> [String] {
-        file.actionNames
-    }
-
-    func uniqueGuardNames(in file: EmitPlan) -> [String] {
-        file.guardNames
-    }
-
     // MARK: - Timer helpers (US-5.10)
 
     func statesWithTimers(in file: EmitPlan) -> [SimpleStateDecl] {
@@ -756,8 +567,23 @@ public struct SwiftSyntaxEmitter: Sendable {
 
     // MARK: - Sub-machine helpers (US-5.11)
 
-    private func subMachineImports(in file: EmitPlan) -> [ImportDecl] {
-        file.subMachineImports
+    func subMachineProperty(_ machine: String) -> String { "_\(stateCaseName(for: machine))" }
+
+    func subMachineTypeName(_ machine: String, in file: EmitPlan) -> String {
+        "_\(typeName(from: file.machineName))\(typeName(from: machine))"
+    }
+
+    /// The object that owns a sub-machine, so that its parent can be duplicated for a transition that may fail.
+    private func subMachineType(_ machine: String, in file: EmitPlan) -> String {
+        """
+        /// The \(typeName(from: machine)) machine that this one carries.
+        final class \(subMachineTypeName(machine, in: file)): Sendable {
+            let state: \(stateEnumTypeName(for: machine))
+
+            init(_ state: consuming \(stateEnumTypeName(for: machine))) { self.state = state }
+        }
+
+        """
     }
 
     // MARK: - Compound state helpers (US-5.12)
@@ -806,10 +632,13 @@ public struct SwiftSyntaxEmitter: Sendable {
 
 public enum SwiftSyntaxEmitterError: Error, LocalizedError, Sendable {
     case syntaxError(String)
+    /// The machine uses a part of the language that the Swift emitter doesn't generate.
+    case unsupported(String)
 
     public var errorDescription: String? {
         switch self {
         case .syntaxError(let msg): return "Generated Swift has syntax errors:\n\(msg)"
+        case .unsupported(let feature): return "The Swift generator doesn't support \(feature)."
         }
     }
 }

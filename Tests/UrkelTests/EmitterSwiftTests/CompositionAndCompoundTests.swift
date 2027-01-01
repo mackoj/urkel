@@ -33,7 +33,6 @@ func makeScaleFile() -> UrkelFile {
 func makeVideoPlayerCompoundFile() -> UrkelFile {
     let playingCompound = CompoundStateDecl(
         name: "Playing",
-        history: .shallow,
         children: [
             SimpleStateDecl(kind: .`init`, params: [], name: "Buffering"),
             SimpleStateDecl(kind: .state, params: [], name: "Streaming"),
@@ -65,10 +64,10 @@ func makeVideoPlayerCompoundFile() -> UrkelFile {
 
 @Suite("US-5.11 — Machine Composition")
 struct MachineCompositionTests {
-    @Test("machine struct has _xState sub-machine state property")
+    @Test("machine struct carries its sub-machine")
     func machineHasSubMachineStateProperty() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
-        #expect(files.stateMachine.contains("_bLEState"))
+        #expect(files.stateMachine.contains("fileprivate let _bLE: _ScaleBLE?"))
     }
     @Test("machine struct has _makeX factory property")
     func machineHasMakeFactoryProperty() throws {
@@ -78,13 +77,13 @@ struct MachineCompositionTests {
     @Test("fork transition calls _makeX() and passes fresh state")
     func forkTransitionSpawnsSubMachine() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
-        #expect(files.stateMachine.contains("let bLE = _makeBLE()"))
-        #expect(files.stateMachine.contains("_bLEState: bLE"))
+        #expect(files.stateMachine.contains("let _bLE = _ScaleBLE(_makeBLE())"))
+        #expect(files.stateMachine.contains("_bLE: _bLE,"))
     }
-    @Test("non-fork transitions carry _xState forward")
+    @Test("non-fork transitions carry the sub-machine forward")
     func nonForkTransitionsCarryState() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
-        #expect(files.stateMachine.contains("_bLEState: _bLEState"))
+        #expect(files.stateMachine.contains("_bLE: _bLE,"))
     }
     @Test("borrowing reactive method on combined state enum")
     func borrowingReactiveMethodEmitted() throws {
@@ -92,16 +91,16 @@ struct MachineCompositionTests {
         #expect(files.stateMachine.contains("onBLEConnected"))
         #expect(files.stateMachine.contains("borrowing func onBLEConnected"))
     }
-    @Test("consuming reactive method on combined state enum")
-    func consumingReactiveMethodEmitted() throws {
+    @Test("mutating reactive method on combined state enum")
+    func mutatingReactiveMethodEmitted() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
         #expect(files.stateMachine.contains("onBLEError"))
-        #expect(files.stateMachine.contains("consuming func onBLEError"))
+        #expect(files.stateMachine.contains("mutating func onBLEError"))
     }
-    @Test("client makeObserver accepts sub-machine factory param")
-    func clientMakeObserverHasFactoryParam() throws {
+    @Test("starting a machine takes the factory of its sub-machine")
+    func startHasFactoryParam() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeScaleFile())
-        #expect(files.client.contains("() -> BLEState"))
+        #expect(files.client.contains("func start(makeBLE: @escaping @Sendable () -> BLEState)"))
     }
     @Test("all Scale files parse without errors")
     func scaleFilesParse() throws {

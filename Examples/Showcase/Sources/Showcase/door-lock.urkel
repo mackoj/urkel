@@ -1,6 +1,5 @@
 ## Keypad door lock with PIN and biometric entry.
-## Demonstrates: [guard] + [else] on same event, after() for auto-lock + alarm timeout,
-##               output event for lock state stream (notify UI).
+## Demonstrates: [guard] + [else] on same event, after() for auto-lock + alarm timeout.
 machine DoorLock
 
 @states
@@ -22,7 +21,6 @@ machine DoorLock
 
   Unlocked -> lock                                  -> Locked
   Unlocked -> after(30s)                            -> Locked    # auto-lock timeout
-  Unlocked -*> lockState(isOpen: Bool)              # output: lock state stream
 
   Alarmed -> reset(adminCode: String)               -> Locked
   Alarmed -> after(5min)                            -> Locked    # alarm auto-reset

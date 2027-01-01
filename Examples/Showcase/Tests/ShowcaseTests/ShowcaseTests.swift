@@ -11,39 +11,44 @@ struct ShowcaseTests {
         func add(_ item: String) { items.append(item) }
     }
 
+    struct Offline: Error {}
+
     /// The README's example.
     @Test func checkoutThreadsItsContext() async throws {
-        let client = CheckoutClient.fromRuntime(
-            CheckoutClientRuntime(
-                initialContext: { CheckoutContext() },
-                payIntTransition: { context, amount in
-                    var context = context
-                    context.charged = amount
-                    return context
-                },
-                succeedTransition: { context in context },
-                failTransition: { context in context }))
-        let paying = try await client.makeObserver().pay(amount: 4_200)
+        var effects = CheckoutEffects()
+        effects.pay = { context, amount in
+            var context = context
+            context.charged = amount
+            return context
+        }
+        let client = CheckoutClient(context: { CheckoutContext() }, effects: effects)
+        let paying = try await client.start().pay(amount: 4_200)
         let receipt = try await paying.succeed()
         let charged = receipt.withContext { $0.charged }
         #expect(charged == 4_200)
     }
 
-    private func player(log: Log, allowed: Bool = false) -> PlayerMachine<PlayerPhase.Idle> {
-        PlayerClient.fromRuntime(
-            PlayerClientRuntime(
-                loadTransition: { await log.add("load") },
-                failStringTransition: { await log.add("fail \($0)") },
-                timerToIdleTransition: { await log.add("timer") },
-                stopTransition: { await log.add("stop") },
-                readyTransition: { await log.add("ready") },
-                pauseTransition: { await log.add("pause") },
-                resumeToPlayingTransition: { await log.add("resume") },
-                seekAction: { await log.add("seek") },
-                showAction: { await log.add("show") },
-                hideAction: { await log.add("hide") },
-                allowedGuard: { allowed })
-        ).makeObserver(URL(fileURLWithPath: "/a"))
+    /// A player that logs everything it does. `fail` throws when `failing` says so.
+    private func player(
+        log: Log, allowed: Bool = false, failing: @escaping @Sendable () async -> Bool = { false }
+    ) -> PlayerMachine<PlayerPhase.Idle> {
+        var effects = PlayerEffects()
+        effects.load = { await log.add("load") }
+        effects.fail = { reason in
+            if await failing() { throw Offline() }
+            await log.add("fail \(reason)")
+        }
+        effects.timerToIdle = { await log.add("timer") }
+        effects.stop = {
+            if await failing() { throw Offline() }
+            await log.add("stop")
+        }
+        effects.ready = { await log.add("ready") }
+        effects.seek = { await log.add("seek \($0)") }
+        effects.show = { await log.add("show") }
+        effects.hide = { await log.add("hide") }
+        effects.allowed = { allowed }
+        return PlayerClient(effects: effects).start(url: URL(fileURLWithPath: "/a"))
     }
 
     @Test func everyTransitionRunsItsClosureAndHooks() async throws {
@@ -51,7 +56,7 @@ struct ShowcaseTests {
         let playing = try await player(log: log).load().ready()
         await playing.seek(to: 2)
         _ = try await playing.stop()
-        #expect(await log.items == ["load", "show", "ready", "seek", "hide", "stop"])
+        #expect(await log.items == ["load", "show", "ready", "seek 2.0", "stop", "hide"])
     }
 
     @Test(arguments: [true, false]) func aFalseGuardKeepsThePhase(allowed: Bool) async throws {
@@ -70,17 +75,94 @@ struct ShowcaseTests {
         #expect(resumed == allowed)
     }
 
-    @Test func theCombinedStateIgnoresEventsItsPhaseDoesNotHandle() async throws {
+    @Test func anEventInTheWrongPhaseIsRefused() async throws {
         let log = Log()
         var state = PlayerState(player(log: log))
-        state = try await state.ready()
-        let stillIdle = state.withIdle { $0.url.path }
-        #expect(stillIdle == "/a")
-        state = try await state.load()
-        state = try await state.fail(reason: "offline")
+        var refusal = await #expect(throws: PlayerRefusal.self) { try await state.ready() }
+        #expect(refusal == PlayerRefusal(event: .ready, state: .idle))
+        #expect(refusal?.description == "Player doesn't handle 'ready' in 'idle'")
+        refusal = await #expect(throws: PlayerRefusal.self) { try await state.seek(to: 1) }
+        #expect(refusal == PlayerRefusal(event: .seek, state: .idle))
+        let url = state.withIdle { $0.url.path }
+        #expect(url == "/a")
+
+        try await state.load()
+        refusal = await #expect(throws: PlayerRefusal.self) { try await state.resume() }
+        #expect(refusal == PlayerRefusal(event: .resume, state: .buffering))
+        try await state.fail(reason: "offline")
         let reason = state.withBroken { $0.reason }
         #expect(reason == "offline")
-        #expect(await log.items == ["load", "show", "hide", "fail offline"])
+        #expect(await log.items == ["load", "show", "fail offline", "hide"])
+    }
+
+    /// The `@exit` hooks run once the transition has succeeded, so a failure leaves no trace.
+    @Test func aFailedEventLeavesTheMachineWhereItWas() async throws {
+        let log = Log()
+        actor Network {
+            var isDown = true
+            func restore() { isDown = false }
+        }
+        let network = Network()
+        var state = PlayerState(player(log: log, failing: { await network.isDown }))
+        try await state.load()
+        await #expect(throws: Offline.self) { try await state.fail(reason: "offline") }
+        #expect(await log.items == ["load", "show"])
+
+        await network.restore()
+        try await state.fail(reason: "offline")
+        #expect(await log.items == ["load", "show", "fail offline", "hide"])
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aFailedEventKeepsTheTimerRunning() async throws {
+        actor Network {
+            var isDown = false
+            func cut() { isDown = true }
+        }
+        let network = Network()
+        var state = PlayerState(player(log: Log(), failing: { await network.isDown }))
+        try await state.load()
+        try await state.fail(reason: "offline")
+        let (fired, continuation) = AsyncStream<Void>.makeStream()
+        state.startTimer { continuation.finish() }
+        await network.cut()
+        await #expect(throws: Offline.self) { try await state.stop() }
+        for await _ in fired {}
+        try await state.toIdle(url: URL(fileURLWithPath: "/b"))
+        let url = state.withIdle { $0.url.path }
+        #expect(url == "/b")
+    }
+
+    @Test func anActionReceivesTheValuesThatAllItsEventsCarry() async throws {
+        let log = Log()
+        var effects = VendingMachineEffects()
+        effects.addCoins = { await log.add("\($0)") }
+        let machine: VendingMachine<VendingMachinePhase.Idle> = VendingMachineClient(effects: effects).start()
+        let accepting = try await machine.insertCoin(cents: 5)
+        await accepting.insertCoin(cents: 20)
+        #expect(await log.items == ["20"])
+    }
+
+    @Test func aMachineCarriesItsSubMachineThroughAFailure() async throws {
+        actor Attempts {
+            var count = 0
+            func next() -> Int {
+                count += 1
+                return count
+            }
+        }
+        let attempts = Attempts()
+        var effects = BLEScaleEffects()
+        effects.hardwareReady = { if await attempts.next() == 1 { throw Offline() } }
+        var scale = BLEScaleState(
+            BLEScaleClient(effects: effects).start(
+                scaleUUIDs: ["a"],
+                makeBLEPeripheral: { BLEPeripheralState(BLEPeripheralClient().start(serviceUUIDs: ["a"])) }))
+        try await scale.footTap()
+        await #expect(throws: Offline.self) { try await scale.hardwareReady() }
+        try await scale.hardwareReady()
+        await scale.onBLEPeripheralConnected()
+        let isWeighing = scale.withWeighing { _ in true }
+        #expect(isWeighing == true)
     }
 
     @Test(.timeLimit(.minutes(1))) func aTimerNotifiesItsOwner() async throws {
@@ -104,19 +186,21 @@ struct ShowcaseTests {
             var state: PlayerState?
             func hold(_ state: consuming sending PlayerState) { self.state = consume state }
             func timeIsUp() async throws {
-                guard let current = state.take() else { return }
-                let next = try await current.toIdle(url: URL(fileURLWithPath: "/b"))
-                state = consume next
+                guard var current = state.take() else { return }
+                try await current.toIdle(url: URL(fileURLWithPath: "/b"))
+                state = consume current
             }
         }
         let owner = Owner()
-        let broken = try await PlayerState(player(log: Log())).load().fail(reason: "offline")
-        await owner.hold(
-            broken.startTimer {
-                try? await owner.timeIsUp()
-                continuation.yield(Task.isCancelled)
-                continuation.finish()
-            })
+        var broken = PlayerState(player(log: Log()))
+        try await broken.load()
+        try await broken.fail(reason: "offline")
+        broken.startTimer {
+            try? await owner.timeIsUp()
+            continuation.yield(Task.isCancelled)
+            continuation.finish()
+        }
+        await owner.hold(broken)
         for await wasCancelled in results { #expect(!wasCancelled) }
     }
 
@@ -133,10 +217,9 @@ struct ShowcaseTests {
     @Test func theCombinedStateHasTheInPlaceEvents() async throws {
         let log = Log()
         var state = PlayerState(player(log: log))
-        await state.seek(to: 1)
-        state = try await state.load()
-        await state.seek(to: 2)
-        #expect(await log.items == ["load", "show", "seek"])
+        try await state.load()
+        try await state.seek(to: 2)
+        #expect(await log.items == ["load", "show", "seek 2.0"])
     }
 
     @Test(.timeLimit(.minutes(1))) func leavingAPhaseCancelsItsTimer() async throws {

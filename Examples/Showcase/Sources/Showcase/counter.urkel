@@ -1,5 +1,5 @@
-## A counter with in-place increment/decrement and an output stream.
-## Demonstrates: ->> in-place handler (with action), ->> output event (no action),
+## A counter with in-place increment/decrement.
+## Demonstrates: ->> in-place handler (with action),
 ##               @entry for initialisation, self-transition via reset.
 machine Counter
 
@@ -14,6 +14,5 @@ machine Counter
   Idle   -> start   -> Active
   Active -*> increment              / incrementCount   # in-place handler
   Active -*> decrement              / decrementCount   # in-place handler
-  Active -*> value(count: Int)                         # output event -> stream
   Active -> reset   -> Active                          # self-transition: re-enters, fires @entry
   Active -> finish  -> Done

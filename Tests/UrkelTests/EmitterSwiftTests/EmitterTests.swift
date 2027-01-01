@@ -185,32 +185,26 @@ struct CoreMachineEmissionTests {
 @Suite("US-5.3 — Client & Dependency Emission")
 struct ClientDependencyEmissionTests {
 
-    @Test("runtime builder struct is emitted")
-    func runtimeBuilderEmitted() throws {
+    @Test("the effects struct has one closure per transition")
+    func effectsEmitted() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeFolderWatchFile())
-        #expect(files.client.contains("public struct FolderWatchClientRuntime: Sendable"))
-        #expect(files.client.contains("typealias StartTransition"))
-        #expect(files.client.contains("typealias StopTransition"))
+        #expect(files.client.contains("public struct FolderWatchEffects: Sendable"))
+        #expect(files.client.contains("public var start: @Sendable (FolderContext) async throws -> FolderContext = { context in context }"))
+        #expect(files.client.contains("public var stop: "))
     }
 
-    @Test("client struct has makeObserver and never needs swift-dependencies")
+    @Test("client struct starts machines and never needs swift-dependencies")
     func clientStructEmitted() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeFolderWatchFile())
         #expect(!files.client.contains("Dependenc"))
         #expect(files.client.contains("public struct FolderWatchClient: Sendable"))
-        #expect(files.client.contains("public var makeObserver"))
+        #expect(files.client.contains("public func start() -> FolderWatchMachine<FolderWatchPhase.Idle>"))
     }
 
-    @Test("noop client takes the context of a machine that has one")
-    func noopEmitted() throws {
+    @Test("the client takes the context of a machine that has one")
+    func clientTakesTheContext() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeFolderWatchFile())
-        #expect(files.client.contains("public static func noop(context: @escaping @Sendable () -> FolderContext) -> Self"))
-    }
-
-    @Test("fromRuntime is emitted")
-    func fromRuntimeEmitted() throws {
-        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeFolderWatchFile())
-        #expect(files.client.contains("public static func fromRuntime(_ runtime: FolderWatchClientRuntime) -> Self"))
+        #expect(files.client.contains("public init(context: @escaping @Sendable () -> FolderContext, effects: FolderWatchEffects = FolderWatchEffects())"))
     }
 
     @Test("dependency conformance and DependencyValues extension are emitted")

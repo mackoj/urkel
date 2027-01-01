@@ -1,5 +1,8 @@
 # US-5.6: Actions & Entry/Exit Hooks
 
+> **Changed in 0.5.0.** The transition's effect runs first, then the `@exit` hooks, the actions and the `@entry` hooks, so a failure runs
+> none of them. Actions live in `XxxEffects` and receive the values that all the events triggering them carry.
+
 ## Objective
 
 Emit injected action closures for `/ action` transition annotations and

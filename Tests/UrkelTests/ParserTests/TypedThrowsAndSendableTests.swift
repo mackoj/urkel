@@ -48,6 +48,7 @@ struct TypedThrowsAndSendableTests {
             let typed: SwiftSyntaxEmitterError = error
             switch typed {
             case .syntaxError(let message): #expect(!message.isEmpty)
+            case .unsupported: Issue.record("Expected a syntax error")
             }
         }
     }

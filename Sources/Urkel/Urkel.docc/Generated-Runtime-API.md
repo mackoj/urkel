@@ -2,34 +2,76 @@
 
 What Urkel writes for a machine. The examples use `Checkout.urkel`, declared as `machine Checkout: CheckoutContext`.
 
-## Two files, one import
+## Two files
 
 - `CheckoutMachine.swift`: the phases, the machine and the combined state.
-- `CheckoutClient.swift`: the closures you provide, and the client that builds machines from them.
+- `CheckoutClient.swift`: the effects you provide, and the client that starts machines with them.
 
-They import Foundation and whatever `imports.swift` lists in `urkel-config.json`. No Urkel module is linked.
+They import Foundation when the machine names one of its types, and whatever `imports.swift` lists in
+`urkel-config.json`. For a Foundation type that Urkel doesn't recognise, write `@import Foundation` in the machine. No
+Urkel module is linked.
 
 ## The machine
 
 - `CheckoutPhase`: a namespace of empty enums, one per state. A compound state nests its children:
   `PlayerPhase.Active.Playing`.
 - `CheckoutMachine<Phase>`: the move-only, `Sendable` machine. Each transition is a `consuming` method in an extension
-  constrained to the phases that allow it. `withContext(_:)` reads the context without consuming the machine.
-- `CheckoutState`: an enum over every phase, for when the phase isn't known statically. It has every event; a phase
-  that doesn't handle one is returned unchanged. Guarded transitions return it.
+  constrained to the phases that allow it. `withContext(_:)` reads the context without consuming the machine. A name that
+  ends in `Machine` is kept as it is: `machine VendingMachine` generates `VendingMachine<Phase>`.
+
+## The combined state
+
+`CheckoutState` is an enum over every phase, for when the phase isn't known statically. Guarded transitions return it. It
+has every event, and each changes it in place:
+
+```swift
+var checkout = CheckoutState(client.start())
+try await checkout.pay(amount: 4_200)
+```
+
+- An event that the phase doesn't handle throws `CheckoutRefusal`, with the `event` and the `state`. Write `try?` where
+  that doesn't matter.
+- If an effect throws, the machine stays in its phase and the same event can be sent again.
+- A false guard is not an error: the machine stays where it is.
+
+While an event runs, Swift gives it exclusive access to the variable. In an actor or a class, take the machine out of its
+property first, and put it back after:
+
+```swift
+guard var current = state.take() else { throw Busy() }   // var state: CheckoutState?
+do { try await current.pay(amount: 4_200) } catch { state = consume current; throw error }
+state = consume current
+```
+
+A second event that arrives in the meantime finds `nil`, so nobody is charged twice.
+
+## The effects
+
+`CheckoutEffects` has one closure per transition, action and guard. `CheckoutEffects()` does nothing, and every guard is
+false: set the ones you need.
+
+| In `.urkel` | In `CheckoutEffects` |
+|---|---|
+| `pay(amount: Int)` | `pay` |
+| `fail` and `fail(reason: String)` | `fail` and `failReason` |
+| `resume [allowed] -> Playing` | `resumeToPlaying`, and the guard `allowed` |
+| `after(1s) -> Idle` | `timerToIdle` |
+| `always [landed] -> Running` | `alwaysToRunning`, and the guard `landed` |
+| `/ track` | `track` |
+
+An action receives the values that every event triggering it carries. In `-*> seek(to: Double) / seek`, `seek` receives the
+`Double`. An action that a hook, a timer or `always` also runs receives none.
 
 ## The client
 
-- `CheckoutClientRuntime`: one closure per transition, action and guard, plus `initialContext`.
-- `CheckoutClient.fromRuntime(_:)`: a client that builds machines with those closures. `makeObserver` takes the
-  parameters of the `init` state.
-- `CheckoutClient.noop`, or `noop(context:)` when the machine has a context: transitions only change the phase, and
-  every guard is false.
+`CheckoutClient(context:effects:)` keeps the effects, and how to make a context when the machine has one. `start` takes
+the parameters of the `init` state and returns a new machine. In a test, build a client with only the effects you look at.
 
 ## Order of effects
 
-A transition runs the `@exit` hooks of the phase it leaves, its own closure, its actions, then the `@entry` hooks of the
-phase it enters. Moving between two children of a compound state doesn't run the compound state's hooks.
+A transition runs its own effect first. Once that has succeeded come the `@exit` hooks of the phase it leaves, its actions,
+then the `@entry` hooks of the phase it enters. If the effect throws, none of them runs. Moving between two children of a
+compound state doesn't run the compound state's hooks.
 
 ## Timers
 

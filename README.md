@@ -15,8 +15,8 @@ exists only on the states that allow it. An event that isn't valid in the curren
 
 ## What it costs your project
 
-**Nothing at run time.** The generated code is ordinary Swift that imports Foundation. Your app or library links no
-Urkel module, and no other package either.
+**Nothing at run time.** The generated code is ordinary Swift. Your app or library links no Urkel module, and no other
+package either.
 
 **At build time**, pick one:
 
@@ -30,7 +30,7 @@ Urkel module, and no other package either.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/mackoj/urkel-plugin.git", from: "0.4.0"),
+    .package(url: "https://github.com/mackoj/urkel-plugin.git", from: "0.5.0"),
 ],
 targets: [
     .target(
@@ -92,16 +92,13 @@ extension CheckoutMachine where Phase == CheckoutPhase.Paying {
 ### 3. Provide the effects
 
 ```swift
-let client = CheckoutClient.fromRuntime(CheckoutClientRuntime(
-    initialContext: { CheckoutContext() },
-    payIntTransition: { context, amount in
-        var context = context
-        context.charged = amount  // call your payment service here
-        return context
-    },
-    succeedTransition: { context in context },
-    failTransition: { context in context }
-))
+var effects = CheckoutEffects()   // does nothing: set the closures you need
+effects.pay = { context, amount in
+    var context = context
+    context.charged = amount       // call your payment service here
+    return context
+}
+let client = CheckoutClient(context: { CheckoutContext() }, effects: effects)
 ```
 
 and the compiler holds the rest of your code to the machine:
@@ -113,7 +110,7 @@ func checkout(_ cart: consuming CheckoutMachine<CheckoutPhase.Cart>) async throw
     return receipt.withContext { $0.charged }        // read without consuming
 }
 
-let charged = try await checkout(client.makeObserver())
+let charged = try await checkout(client.start())
 ```
 
 ```swift
@@ -125,17 +122,28 @@ let again = try await cart.pay(amount: 4_200)
 // error: 'cart' consumed more than once
 ```
 
+When the phase is known only at run time, in a view model or a server for example, hold the combined `CheckoutState`:
+
+```swift
+var state = CheckoutState(client.start())
+try await state.pay(amount: 4_200)   // now in Paying
+try await state.pay(amount: 4_200)   // throws CheckoutRefusal: Checkout doesn't handle 'pay' in 'paying'
+```
+
+An event changes it in place. If the phase doesn't handle the event, or if your effect throws, the machine stays where it
+was and you can try again.
+
 ## The language
 
 | In `.urkel` | In Swift |
 |---|---|
-| `machine Checkout: CheckoutContext` | Every transition closure receives the context and returns the next one |
-| `machine Toggle` | No context: closures take the event's parameters and capture the rest |
-| `init(url: URL) Idle` | Parameters of the client's `makeObserver` |
+| `machine Checkout: CheckoutContext` | Every transition effect receives the context and returns the next one |
+| `machine Toggle` | No context: effects take the event's parameters and capture the rest |
+| `init(url: URL) Idle` | Parameters of the client's `start` |
 | `state(reason: String) Broken` | A `borrowing` property that exists in that phase only |
 | `Paused -> resume [allowed] -> Playing` | Returns the combined `PlayerState` enum to switch on; a false guard keeps the phase |
 | `[else]` | The branch taken when no other guard matched |
-| `/ track`, `@entry X / a`, `@exit X / b` | Action closures run around the transition |
+| `/ track`, `@entry X / a`, `@exit X / b` | Actions, run once the transition has succeeded. `track` receives the values of the event |
 | `Active -*> seek(to: Double) / seek` | A `borrowing` method: runs the action, stays in the phase |
 | `Red -> after(30s) -> Green` | `startTimer(onFire:)` and `toGreen()`; leaving `Red` or dropping the machine cancels the timer |
 | `Jumping -> always [landed] -> Running` | `autoTransition()`, called when you enter the phase |
@@ -143,25 +151,24 @@ let again = try await cart.pay(amount: 4_200)
 | `* -> stop -> Stopped` | `stop()` on every phase that isn't final |
 | `@import Sub`, `=> Sub.init`, `@on Sub::State` | A sub-machine carried by its parent, and reactions to it |
 
-When the phase isn't known statically, hold the combined enum (`CheckoutState`). It has every event, `autoTransition()`
-and the timers, and a phase that doesn't handle one is returned unchanged.
-
-A transition consumes the machine, so one that throws ends it: the `@exit` hooks have run, and there is no phase to go
-back to. Catch inside the closure, and model the failure as an event, when the flow should continue.
+A transition runs its effect, then the `@exit` hooks, the actions and the `@entry` hooks. If the effect throws, none of the
+rest runs. A typed machine was consumed, so it is gone; a combined state stays in its phase.
 
 The full syntax is in [`grammar.ebnf`](userstories/grammar.ebnf) and
-[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 20
+[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 18
 machines that CI generates, compiles and runs.
 
 ### What doesn't work yet
 
-These parse, but the Swift emitter does not generate them:
+These are part of the language, and an error when you generate Swift, which says what to write instead:
 
-- **Output events** (`Watching -*> changed(file: URL)` with no action) and **`@parallel` regions** produce no code.
-- **History** (`-> Active.History`), and dotted references to a child of a sub-machine, are rejected by the validator.
-  The machines waiting on them are in [`Examples/Showcase/Planned`](Examples/Showcase/Planned).
-- Action closures don't receive the event's payload.
-- A phase with several `after(…)` starts one timer, with the first duration. Guards on timers are ignored.
+- **Output events** (`Watching -*> changed(file: URL)` with no action) and **`@parallel` regions**.
+- **History** (`@history`, `-> Active.History`), and dotted references to a child of a sub-machine.
+- Several `after(…)` in one state, `after(…)` in a compound state or its children, and guards on timers or on `-*>`.
+- Data on a nested state, and arguments in `=> Sub.init(…)`.
+
+The machines waiting on them are in [`Examples/Showcase/Planned`](Examples/Showcase/Planned). Two more things to know:
+guards don't receive the event's values, and `@invariants` are parsed but not checked.
 
 ## When to use it
 
@@ -195,11 +202,11 @@ Optional. Put `urkel-config.json` (or `.urkel-config.json`) next to your `.urkel
 | `outputExtension` | Extension of the generated file, with a template |
 | `sourceExtensions` | File extensions to process. Default: `["urkel"]` |
 
-With `dependencyClient`, tests get `.noop` and you provide the live client:
+With `dependencyClient`, tests get a client without effects and you provide the live one:
 
 ```swift
 extension CheckoutClient {
-    static func makeLive() -> Self { .fromRuntime(…) }
+    static func makeLive() -> Self { Self(context: …, effects: …) }
 }
 ```
 

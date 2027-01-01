@@ -1,5 +1,7 @@
 # US-5.17: CounterState Async Forwarding & In-Place Method Delegation
 
+> **Changed in 0.5.0.** Events change `XxxState` in place. One that the phase doesn't handle throws `XxxRefusal`.
+
 ## Objective
 
 Extend the generated combined-state enum (`XxxState`) with:

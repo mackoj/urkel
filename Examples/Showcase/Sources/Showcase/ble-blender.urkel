@@ -1,7 +1,7 @@
 ## Bluetooth blender — v2 rewrite of the v1 BluetoohBlender example.
 ## Demonstrates: @import (replaces @compose), ->> in-place for speed adjustment
 ##               (instead of explicit BlendSlow→BlendMedium→BlendHigh transitions),
-##               output event for motor telemetry, @on for BLE state reactions.
+##               in-place event for motor telemetry, @on for BLE state reactions.
 ## GAP-NOTE (v1 vs v2 comparison): v1 had 9 explicit speed-change transitions
 ##           (changeSpeedMedium, changeSpeedHigh, etc.). With ->> and a SpeedParam
 ##           we collapse them to one in-place event: "adjustSpeed(speed: BlendSpeed)".
@@ -38,7 +38,7 @@ machine BLEBlender
 
   ## In-place speed adjustment: no exit/re-entry, @entry/@exit don't fire
   Blending      -*> adjustSpeed(speed: BlendSpeed) / applySpeed
-  Blending      -*> motorLoad(watts: Int)               # output: motor telemetry stream
+  Blending      -*> motorLoad(watts: Int) / showLoad
   Blending      -> pause                               -> Paused
   Blending      -> stop                                -> ConnectedIdle
 

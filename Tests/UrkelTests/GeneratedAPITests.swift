@@ -102,7 +102,129 @@ struct GeneratedAPITests {
               Active -> stop -> Stopped
             """)
         let swift = try SwiftSyntaxEmitter().emit(file: file).stateMachine
-        let stop = swift.components(separatedBy: "func stop() async throws -> JobState").last ?? ""
-        #expect(stop.contains("case .finished(let m):\n                return .active(JobActiveState.finished(m))"))
+        let stop = swift.components(separatedBy: "mutating func stop() async throws").last ?? ""
+        #expect(stop.contains("case .working(let _machine):"))
+        #expect(!stop.contains("case .finished(let _machine):"))
+        #expect(stop.contains("default: throw _refusal(of: .stop)"))
+    }
+
+    private static func emit(_ source: String) throws -> EmittedFiles {
+        try SwiftSyntaxEmitter().emit(file: UrkelParser.parse(source))
+    }
+
+    @Test(
+        "A part of the language that generates nothing is an error",
+        arguments: [
+            ("Idle -*> progress(done: Int)\n  Idle -> send -> Done", "output event 'Idle -*> progress'"),
+            ("Idle -*> send [ready] / log\n  Idle -> stop -> Done", "a guard on an in-place '-*>'"),
+            ("Idle -> after(1s) [ready] -> Done", "a guard on 'Idle -> after(…)'"),
+            ("Idle -> after(1s) -> Done\n  Idle -> after(2s) -> Sending", "several 'after(…)' in 'Idle'"),
+            ("Idle -*> after(1s) / log\n  Idle -> send -> Done", "'Idle -*> after(…)'"),
+        ])
+    func unsupported(transitions: String, message: String) {
+        let error = #expect(throws: SwiftSyntaxEmitterError.self) {
+            try Self.emit(Self.machine("  \(transitions)"))
+        }
+        #expect(error?.errorDescription?.contains(message) == true)
+    }
+
+    @Test func nestedFeaturesThatGenerateNothingAreErrors() {
+        func job(_ header: String, _ child: String, _ inner: String) -> String {
+            """
+            machine Job
+            @states
+              init Idle
+              state Active \(header){
+                init Working
+                \(child)
+                \(inner)
+              }
+              final Stopped
+            @transitions
+              Idle -> start -> Active
+              Active -> stop -> Stopped
+            """
+        }
+        for source in [
+            job("@history ", "state Waiting", "Working -> wait -> Waiting"),
+            job("", "state(reason: String) Waiting", "Working -> wait -> Waiting"),
+            job("", "state Waiting", "Working -> after(1s) -> Waiting"),
+        ] {
+            #expect(throws: SwiftSyntaxEmitterError.self) { try Self.emit(source) }
+        }
+    }
+
+    @Test func anActionReceivesWhatAllItsEventsCarry() throws {
+        let files = try Self.emit(
+            """
+            machine Transfer
+            @states
+              init Idle
+              state Sending
+              final Done
+            @entry Sending / show
+            @transitions
+              Idle -> send(amount: Int, to: String) -> Sending / log, show
+              Sending -*> resend(amount: Int) / log, retry
+              Sending -> finish -> Done
+            """)
+        #expect(files.client.contains("public var log: @Sendable (_ amount: Int) async -> Void = { _ in }"))
+        #expect(files.client.contains("public var retry: @Sendable (_ amount: Int) async -> Void = { _ in }"))
+        #expect(files.client.contains("public var show: @Sendable () async -> Void = {}"))
+        #expect(files.stateMachine.contains("await _effects.log(amount)"))
+        #expect(files.stateMachine.contains("await _effects.show()"))
+    }
+
+    @Test func eventsThatDifferByTheirPayloadAreOverloads() throws {
+        let files = try Self.emit(
+            """
+            machine Transfer
+            @states
+              init Idle
+              final Done
+            @transitions
+              Idle -> fail -> Done
+              Idle -> fail(reason: String) -> Done
+            """)
+        #expect(files.stateMachine.contains("consuming func fail() async throws"))
+        #expect(files.stateMachine.contains("consuming func fail(reason: String) async throws"))
+        #expect(files.stateMachine.contains("try await _effects.failReason(reason)"))
+    }
+
+    @Test func aMachineNamedMachineIsNotCalledMachineMachine() throws {
+        let files = try Self.emit(
+            """
+            machine VendingMachine
+            @states
+              init Idle
+              final Done
+            @transitions
+              Idle -> stop -> Done
+            """)
+        #expect(files.stateMachine.contains("public struct VendingMachine<Phase>"))
+        #expect(!(files.stateMachine + files.client).contains("MachineMachine"))
+    }
+
+    /// The emitter can't know every Foundation type, so an explicit import is kept.
+    @Test func anExplicitFoundationImportIsKept() throws {
+        let files = try Self.emit("@import Foundation\n" + Self.machine("  Idle -> send -> Done"))
+        #expect(files.stateMachine.contains("public import Foundation"))
+    }
+
+    /// An unused public import is a warning, so the client imports Foundation only for what it names.
+    @Test func eachFileImportsFoundationForItsOwnTypes() throws {
+        let files = try Self.emit(
+            """
+            machine Transfer
+            @states
+              init Idle
+              state(since: Date) Sending
+              final Done
+            @transitions
+              Idle -> send -> Sending
+              Sending -> finish -> Done
+            """)
+        #expect(files.stateMachine.contains("public import Foundation"))
+        #expect(!files.client.contains("import"))
     }
 }

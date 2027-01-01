@@ -1,11 +1,7 @@
 ## Smart BLE body-composition scale.
-## Demonstrates: @import + fork param binding (US-1.13/GAP-2), @on with compound
+## Demonstrates: @import + fork (US-1.13), @on with compound
 ##               AND condition (US-1.17), final with typed output (US-1.3/1.19).
-## GAP-NOTE (GAP-2 resolved): fork binding "=> BLEPeripheral.init(serviceUUIDs: scaleUUIDs)"
-##           passes the scale-specific UUIDs to the sub-machine's init. "scaleUUIDs"
-##           is a name bound to a param of the triggering event (footTap carries no params
-##           here, so scaleUUIDs must be declared on the init state or come from context).
-##           This demonstrates why GAP-2 (params to sub-machine constructor) was critical.
+## The app passes the scale's UUIDs to the peripheral in `makeBLEPeripheral`.
 machine BLEScale
 
 @import BLEPeripheral
@@ -27,7 +23,7 @@ machine BLEScale
 
 @transitions
   Off      -> footTap -> WakingUp
-  WakingUp -> hardwareReady -> Tare => BLEPeripheral.init(serviceUUIDs: scaleUUIDs)
+  WakingUp -> hardwareReady -> Tare => BLEPeripheral.init
 
   ## Only proceed once BLE is Connected AND we are in Tare phase
   @on BLEPeripheral::Connected, Tare -> Weighing
@@ -37,7 +33,7 @@ machine BLEScale
   Weighing   -> hardwareFault                          -> PowerDown
 
   ## In-place: keep showing live weight during stabilization
-  Stabilized -*> liveWeight(kg: Double)
+  Stabilized -*> liveWeight(kg: Double) / showWeight
 
   Stabilized -> startBIA                               -> MeasuringImpedance
   Stabilized -> acceptWeight                           -> Syncing   # weight-only measurement

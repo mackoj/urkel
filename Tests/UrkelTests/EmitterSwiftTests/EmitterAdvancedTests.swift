@@ -296,44 +296,41 @@ struct StateCarriedDataTests {
 @Suite("US-5.6 — Actions and Entry/Exit Hooks")
 struct ActionsEntryExitTests {
 
-    @Test("action closures declared in machine struct")
-    func actionClosuresInStruct() throws {
+    @Test("the effects struct has every action")
+    func actionsInEffects() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
-        #expect(files.stateMachine.contains("_logPlayStart"))
-        #expect(files.stateMachine.contains("_logStop"))
-        #expect(files.stateMachine.contains("_startAnalytics"))
-        #expect(files.stateMachine.contains("_stopAnalytics"))
+        #expect(files.client.contains("var logPlayStart: "))
+        #expect(files.client.contains("var logStop: "))
+        #expect(files.client.contains("var startAnalytics: "))
+        #expect(files.client.contains("var stopAnalytics: "))
     }
 
     @Test("action closure type is async Void not throws")
     func actionClosureTypeIsVoid() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
-        #expect(files.stateMachine.contains("async -> Void"))
+        #expect(files.client.contains("async -> Void"))
     }
 
     @Test("transition action is called in transition method body")
     func transitionActionCalledInBody() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
-        #expect(files.stateMachine.contains("await _logPlayStart("))
+        #expect(files.stateMachine.contains("await _effects.logPlayStart("))
     }
 
     @Test("entry hook called after transition in method body")
     func entryHookCalledAfterTransition() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
-        #expect(files.stateMachine.contains("await _startAnalytics("))
+        #expect(files.stateMachine.contains("await _effects.startAnalytics("))
     }
 
-    @Test("exit hook called before transition in method body")
-    func exitHookCalledBeforeTransition() throws {
+    @Test("exit hook called once the transition has succeeded")
+    func exitHookCalledAfterTransition() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
-        #expect(files.stateMachine.contains("await _stopAnalytics("))
-    }
-
-    @Test("action typealias and field appear in client runtime")
-    func actionInClientRuntime() throws {
-        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makePlayerFile())
-        #expect(files.client.contains("LogPlayStartAction"))
-        #expect(files.client.contains("logPlayStartAction"))
+        #expect(files.stateMachine.contains("""
+                    let _next = try await _effects.stop(_context)
+                    await _effects.stopAnalytics(_context)
+                    await _effects.logStop(_next)
+            """))
     }
 
     @Test("all emitted files parse without errors (Player)")
@@ -351,11 +348,11 @@ struct ActionsEntryExitTests {
 @Suite("US-5.7 — Guards")
 struct GuardsTests {
 
-    @Test("guard predicate closure declared in machine struct")
-    func guardClosureInStruct() throws {
+    @Test("the effects struct has every guard")
+    func guardsInEffects() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeCheckoutFile())
-        #expect(files.stateMachine.contains("_hasPaymentMethod"))
-        #expect(files.stateMachine.contains("async -> Bool"))
+        #expect(files.client.contains("var hasPaymentMethod: "))
+        #expect(files.client.contains("async -> Bool = { _ in false }"))
     }
 
     @Test("guarded transition method returns combined state enum")
@@ -368,24 +365,15 @@ struct GuardsTests {
     @Test("guarded method tries each guard, then the else branch")
     func guardedMethodHasBranches() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeCheckoutFile())
-        #expect(files.stateMachine.contains("await _hasPaymentMethod("))
-        #expect(files.stateMachine.contains("if await _hasPaymentMethod("))
+        #expect(files.stateMachine.contains("if await _effects.hasPaymentMethod("))
         #expect(!files.stateMachine.contains("fatalError"))
     }
 
     @Test("guarded transition uses destination-qualified closure names")
     func guardedUsesDestinationQualifiedNames() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeCheckoutFile())
-        // _checkoutToProcessing and _checkoutToNoPaymentMethod
-        #expect(files.stateMachine.contains("_checkoutToProcessing"))
-        #expect(files.stateMachine.contains("_checkoutToNoPaymentMethod"))
-    }
-
-    @Test("guard typealias and field appear in client runtime")
-    func guardInClientRuntime() throws {
-        let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeCheckoutFile())
-        #expect(files.client.contains("HasPaymentMethodGuard"))
-        #expect(files.client.contains("hasPaymentMethodGuard"))
+        #expect(files.stateMachine.contains("_effects.checkoutToProcessing("))
+        #expect(files.stateMachine.contains("_effects.checkoutToNoPaymentMethod("))
     }
 
     @Test("all emitted files parse without errors (Checkout)")
@@ -420,7 +408,7 @@ struct InternalTransitionTests {
     @Test("in-place action is called in method body")
     func inPlaceActionCalled() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeVideoPlayerFile())
-        #expect(files.stateMachine.contains("await _emitSeekUI("))
+        #expect(files.stateMachine.contains("await _effects.emitSeekUI(_context, position)"))
     }
 
     @Test("all emitted files parse without errors (VideoPlayer)")

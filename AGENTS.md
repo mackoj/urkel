@@ -1,7 +1,7 @@
 # Agent notes
 
 Urkel is a DSL and compiler: `.urkel` files describe state machines, and the compiler generates compile-time safe
-typestate Swift (`~Copyable` machines with `consuming` transitions) that imports only Foundation. Products and
+typestate Swift (`~Copyable` machines with `consuming` transitions) that imports at most Foundation. Products and
 their dependencies are in `Package.swift`; the language is in `userstories/grammar.ebnf` and
 `Sources/Urkel/Urkel.docc/Language-Spec.md`; usage is in `README.md`.
 

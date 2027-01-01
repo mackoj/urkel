@@ -1,6 +1,6 @@
 ## User authentication with JWT refresh.
 ## Demonstrates: after() for lockout timeout + auto token refresh,
-##               @entry for session setup, output event for session stream.
+##               @entry for session setup.
 machine Auth
 
 @states
@@ -22,7 +22,6 @@ machine Auth
 
   LoggedIn        -> signOut                            -> LoggedOut
   LoggedIn        -> tokenExpired                       -> RefreshingToken
-  LoggedIn       -*> session(user: User)                # output: session state stream
 
   RefreshingToken -> refreshSuccess(token: AuthToken)   -> LoggedIn
   RefreshingToken -> refreshFailure                     -> LoggedOut

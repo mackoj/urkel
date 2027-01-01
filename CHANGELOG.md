@@ -2,6 +2,53 @@
 
 ## Unreleased
 
+The generated API is smaller and an event that can't happen says so. This release changes how you build machines: see
+[Migrate from 0.4](#migrate-from-04).
+
+### Breaking
+
+- **The combined state changes in place.** `try await state.pay(amount: 1)` replaces `state = try await state.pay(amount: 1)`.
+- **An event that the phase doesn't handle throws** `CheckoutRefusal`, with the event and the state. It used to be ignored.
+- **A failed event leaves the combined state in its phase**, with its timer running, so it can be sent again.
+- **`@exit` hooks run once the transition has succeeded**, after its effect and before its actions. They used to run first.
+- **`CheckoutEffects` replaces `CheckoutClientRuntime`**, `fromRuntime` and `noop`. Every closure does nothing by default.
+- **`client.start(directory:debounceMs:)` replaces `makeObserver(_:_:)`.**
+- **Actions receive the values of their events**: those that every event triggering the action carries.
+- **What generates nothing is an error** that says what to write instead: output events, `@parallel`, `@history`, several
+  timers in a state, timers and data in nested states, guards on timers and on `-*>`, arguments of a sub-machine.
+- `machine VendingMachine` generates `VendingMachine`, not `VendingMachineMachine`.
+- Foundation is imported only when the machine names one of its types, or says `@import Foundation`.
+- In `UrkelAST`, `effectsTypeName(for:)` and `refusalTypeName(for:)` replace `runtimeTypeName(for:)` and the
+  `…PropertyName` helpers.
+
+### Fixed
+
+- Two events with the same name and different payloads in one state, such as `fail` and `fail(reason: String)`, both get a
+  method. Only the first did.
+
+### Migrate from 0.4
+
+```swift
+// 0.4
+let client = CheckoutClient.fromRuntime(CheckoutClientRuntime(
+    initialContext: { CheckoutContext() },
+    payIntTransition: { context, amount in … },
+    succeedTransition: { $0 },
+    failTransition: { $0 }
+))
+var state = CheckoutState(client.makeObserver())
+state = try await state.pay(amount: 1)
+
+// 0.5
+var effects = CheckoutEffects()
+effects.pay = { context, amount in … }
+let client = CheckoutClient(context: { CheckoutContext() }, effects: effects)
+var state = CheckoutState(client.start())
+try await state.pay(amount: 1)
+```
+
+## 0.4.1
+
 ### Fixed
 
 - **A mistyped line is an error.** `Idle -> send / track -> Sending` generated a `send()` that went nowhere. Anything left
