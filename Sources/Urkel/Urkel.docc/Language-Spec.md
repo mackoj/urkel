@@ -15,6 +15,7 @@ This article describes the `.urkel` format in practical terms.
 - `@states` defines the typestate markers.
 - A nested state is named `Parent.Child` in transitions, hooks and `@on`. Its own transitions win over its parent's, and
   may be written inside or outside the braces.
+- `@history` on a state with nested states makes it remember the last one. `-> Parent.History` comes back to it.
 - `@transitions` defines legal transitions, with optional forks using `=> ComposedMachine.init`.
 
 For cross-emitter generation, prefer emitter-specific configuration in `urkel-config.json`:

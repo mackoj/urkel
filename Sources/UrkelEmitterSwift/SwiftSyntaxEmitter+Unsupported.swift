@@ -7,15 +7,15 @@ extension SwiftSyntaxEmitter {
         if let parallel = file.parallels.first {
             throw .unsupported("'@parallel \(parallel.name)'. Write one machine per region")
         }
+        if plan.isPure, let compound = plan.historyStates.first {
+            throw .unsupported("'\(compound.name).History' in a @pure machine. Keep the state to come back to in an event")
+        }
         for transition in file.transitionStmts where transition.fork?.bindings.isEmpty == false {
             let machine = transition.fork?.machine ?? ""
             throw .unsupported(
                 "the arguments of '=> \(machine).init(…)'. Write '=> \(machine).init' and pass them in make\(typeName(from: machine))")
         }
         for compound in plan.compoundStates {
-            if compound.history != nil {
-                throw .unsupported("'@history' on '\(compound.name)'. Entering it starts in its initial state")
-            }
             if let child = compound.children.first(where: { !$0.params.isEmpty }) {
                 throw .unsupported("the data of nested state '\(compound.name).\(child.name)'. Keep it in the context")
             }

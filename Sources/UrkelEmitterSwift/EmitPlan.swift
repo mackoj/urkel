@@ -49,6 +49,8 @@ extension SwiftSyntaxEmitter {
         let clientNeedsFoundation: Bool
         let statesWithTimers: [SimpleStateDecl]
         let timerStateNames: Set<String>
+        /// The compound states that a transition enters through `.History`. The machine remembers the child it left.
+        let historyStates: [CompoundStateDecl]
         let subMachineImports: [ImportDecl]
         let entryActions: [String: [String]]
         let exitActions: [String: [String]]
@@ -85,6 +87,12 @@ extension SwiftSyntaxEmitter {
             simpleStatesByName = Dictionary(simpleStates.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
 
             let allTransitions = transitionStmts + compoundStates.flatMap(\.innerTransitions)
+            let destinations = allTransitions.compactMap(\.destination) + file.reactiveStmts.compactMap(\.destination)
+            let restored = Set(destinations.filter { $0.components.last == "History" }.map(\.name))
+            historyStates = restored.isEmpty ? [] : compoundStates.filter { compound in
+                compound.history != nil && restored.contains("\(compound.name).History")
+                    && !compound.children.contains { $0.name == "History" }
+            }
             var outgoing: [String: [TransitionStmt]] = [:]
             var guardedEvents = Set<SourceEvent>()
             var timerSources = Set<String>()

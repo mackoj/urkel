@@ -433,12 +433,12 @@ machine TrafficLight
           <li><code>@parallel</code> regions</li>
           <li>More than one timer in the same state, timers in nested states, and guards on timers</li>
           <li>Data on a nested state</li>
+          <li>History in a <code>@pure</code> machine</li>
         </ul>
       </div>
       <div>
         <h3>Rejected by the validator</h3>
         <ul>
-          <li>History: <code>-&gt; Active.History</code></li>
           <li>Dotted references to a child state of a sub-machine</li>
           <li>Eight example machines wait on these in <a href="https://github.com/mackoj/urkel/tree/main/Examples/Showcase/Planned">Planned/</a></li>
         </ul>

@@ -146,7 +146,6 @@ struct GeneratedAPITests {
             """
         }
         for source in [
-            job("@history ", "state Waiting", "Working -> wait -> Waiting"),
             job("", "state(reason: String) Waiting", "Working -> wait -> Waiting"),
             job("", "state Waiting", "Working -> after(1s) -> Waiting"),
         ] {
@@ -465,5 +464,29 @@ struct GeneratedAPITests {
     @Test func statesReachedFromANestedStateAreReachable() throws {
         let file = try UrkelParser.parse(Self.nested("Idle -> load -> Active\n  Active.Paused -> eject -> Stopped"))
         #expect(UrkelValidator.validate(file).isEmpty)
+    }
+
+    @Test func historyReturnsTheCombinedState() throws {
+        let source = Self.nested("Idle -> resume -> Active.History").replacingOccurrences(of: "Active {", with: "Active @history {")
+        let machine = try Self.emit(source).stateMachine
+        #expect(machine.contains("func resume() async throws -> PlayerState {"))
+        #expect(machine.contains("switch _activeHistory {"))
+        // Nothing to remember when nothing comes back.
+        let unused = source.replacingOccurrences(of: "Active.History", with: "Active")
+        #expect(try !Self.emit(unused).stateMachine.contains("History"))
+    }
+
+    @Test(
+        "History needs a state that remembers",
+        arguments: [
+            ("  state Active {\n    init On\n  }", "Idle -> resume -> Active.History", "'Active' does not declare '@history'"),
+            ("  state Active @history", "Idle -> resume -> Active", "'Active' has no nested states"),
+            ("  state Active @history {\n    init On\n  }", "Active.History -> stop -> Idle", "Active.History"),
+        ])
+    func invalidHistory(state: String, transition: String, message: String) throws {
+        let file = try UrkelParser.parse("machine M\n@states\n  init Idle\n\(state)\n@transitions\n  \(transition)")
+        let errors = UrkelValidator.validate(file).filter { $0.severity == .error }
+        #expect(errors.count == 1)
+        #expect(errors.first?.message.contains(message) == true, "\(errors)")
     }
 }

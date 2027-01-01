@@ -442,4 +442,42 @@ struct ShowcaseTests {
         #expect(isClosed)
         await #expect(throws: ReaderRefusal(event: .finish, state: .closed)) { try await reader.finish() }
     }
+
+    // MARK: - History
+
+    @Test func resumingComesBackToTheLastNestedState() async throws {
+        let log = Log()
+        var reader = reader(log: log)
+        try await reader.search()
+        try await reader.close()
+        try await reader.resume()
+        #expect(reader.snapshot.state == .searching)
+        #expect(await log.items.suffix(2) == ["light on", "keyboard on"])
+
+        // The last one left counts, and a plain `open` starts from the beginning.
+        try await reader.found()
+        try await reader.close()
+        try await reader.resume()
+        #expect(reader.snapshot.state == .reading)
+        try await reader.close()
+        try await reader.open()
+        #expect(reader.snapshot.state == .reading)
+    }
+
+    @Test func resumingForTheFirstTimeEntersTheInitialNestedState() async throws {
+        var reader = reader(log: Log())
+        try await reader.resume()
+        #expect(reader.snapshot.state == .reading)
+    }
+
+    @Test func aSnapshotKeepsTheHistory() async throws {
+        var reader = reader(log: Log())
+        try await reader.search()
+        try await reader.close()
+        let snapshot = try saved(reader.snapshot)
+        #expect(snapshot == ReaderSnapshot(state: .closed, openHistory: .searching))
+        var restored = ReaderClient().restore(snapshot)
+        try await restored.resume()
+        #expect(restored.snapshot.state == .searching)
+    }
 }

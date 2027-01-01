@@ -76,6 +76,14 @@ A transition runs its own effect first. Once that has succeeded come the `@exit`
 then the `@entry` hooks of the phase it enters. If the effect throws, none of them runs. Moving between two children of a
 compound state doesn't run the compound state's hooks.
 
+## History
+
+With `state Open @history { … }`, the machine remembers the nested state it was in when it left `Open`.
+`Closed -> resume -> Open.History` comes back to it, or to the initial one on the first visit. Which one is known only at
+run time, so `resume()` returns the combined `ReaderState`. `-> Open` still enters the initial one.
+
+The `@entry` hooks of the state it comes back to run. With `@snapshot`, the snapshot has an `openHistory`.
+
 ## Timers
 
 `Red -> after(30s) -> Green` generates two methods on `Red`:

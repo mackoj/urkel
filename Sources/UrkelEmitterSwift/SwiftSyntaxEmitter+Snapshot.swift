@@ -16,6 +16,10 @@ extension SwiftSyntaxEmitter {
         }
         let fields = [Parameter(label: "state", typeExpr: "State")]
             + [file.contextType].compactMap { $0 }.map { Parameter(label: "context", typeExpr: $0) }
+            + file.historyStates.map { Parameter(label: historyProperty($0), typeExpr: historyTypeName($0, in: file)) }
+        let defaults = Dictionary(
+            file.historyStates.map { (historyProperty($0), " = \(initialHistory($0))") }, uniquingKeysWith: { first, _ in first })
+        let inputs = fields.map { "\($0.label): \($0.typeExpr)\(defaults[$0.label] ?? "")" }.joined(separator: ", ")
         return """
             // MARK: - \(machineTN) Snapshot
 
@@ -30,7 +34,7 @@ extension SwiftSyntaxEmitter {
 
             \(fields.map { "    public var \($0.label): \($0.typeExpr)" }.joined(separator: "\n"))
 
-                public init(\(parameterList(fields))) {
+                public init(\(inputs)) {
             \(fields.map { "        self.\($0.label) = \($0.label)" }.joined(separator: "\n"))
                 }
             }
@@ -58,7 +62,8 @@ extension SwiftSyntaxEmitter {
             let name = stateCaseName(for: state.name)
             let data = state.params.map { "\($0.label): _machine.\($0.label)" }.joined(separator: ", ")
             let value = ".\(name)\(data.isEmpty ? "" : "(\(data))")"
-            let context = file.contextType == nil ? "" : ", context: _machine._context"
+            let context = (file.contextType == nil ? "" : ", context: _machine._context")
+                + file.historyStates.map(historyProperty).map { ", \($0): _machine._\($0)" }.joined()
             // An unused binding is a warning.
             let binding = data.isEmpty && context.isEmpty ? "" : "(let _machine)"
             return """
@@ -95,6 +100,7 @@ extension SwiftSyntaxEmitter {
             let data = zip(state.params, values).map { "\($0.label): \($1)" }.joined(separator: ", ")
             arguments.append("_stateData: \(data.isEmpty ? ".none" : ".\(stateCaseName(for: state.name))(\(data))")")
         }
+        arguments += file.historyStates.map(historyProperty).map { "_\($0): snapshot.\($0)" }
         arguments.append("_effects: effects")
         return """
                     case .\(stateCaseName(for: state.name))\(binding):

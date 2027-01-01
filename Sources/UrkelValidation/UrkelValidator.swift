@@ -54,10 +54,28 @@ public struct UrkelValidator: Sendable {
         for case .compound(let compound) in file.states {
             for child in compound.children { children["\(compound.name).\(child.name)"] = child.name }
         }
-        func check(_ ref: StateRef) {
+        var history: Set<String> = []
+        for state in file.states {
+            switch state {
+            case .compound(let compound): if compound.history != nil { history.insert(compound.name) }
+            case .simple(let simple):
+                guard simple.history != nil else { continue }
+                diagnostics.append(Diagnostic(
+                    severity: .error, code: .undefinedStateReference,
+                    message: "'\(simple.name)' has no nested states to remember. Remove '@history'"))
+            }
+        }
+        func check(_ ref: StateRef, isDestination: Bool = false) {
             guard !stateSet.contains(ref.name), children[ref.name] == nil else { return }
+            if isDestination, ref.components.count == 2, ref.components[1] == "History", stateSet.contains(ref.components[0]) {
+                guard !history.contains(ref.components[0]) else { return }
+                diagnostics.append(Diagnostic(
+                    severity: .error, code: .undefinedStateReference,
+                    message: "State '\(ref.components[0])' does not declare '@history', so '\(ref.name)' has nothing to come back to"))
+                return
+            }
             var message = "Unresolved state reference: \(ref.name)"
-            if ref.components.count == 2, ref.components[1] != "History", stateSet.contains(ref.components[0]) {
+            if ref.components.count == 2, stateSet.contains(ref.components[0]) {
                 message += ". '\(ref.components[1])' isn't a nested state of '\(ref.components[0])'"
             }
             diagnostics.append(Diagnostic(severity: .error, code: .undefinedStateReference, message: message))
@@ -65,14 +83,14 @@ public struct UrkelValidator: Sendable {
         func checkReferences(_ transitions: [TransitionStmt]) {
             for t in transitions {
                 if case .state(let ref) = t.source { check(ref) }
-                if let destination = t.destination { check(destination) }
+                if let destination = t.destination { check(destination, isDestination: true) }
             }
         }
         checkReferences(transitionStmts)
         for case .compound(let compound) in file.states { checkReferences(compound.innerTransitions) }
         for reaction in file.reactiveStmts {
             if let source = reaction.ownState { check(StateRef(source.components(separatedBy: "."))) }
-            if let destination = reaction.destination { check(destination) }
+            if let destination = reaction.destination { check(destination, isDestination: true) }
         }
 
         func checkDestinations(_ transitions: [TransitionStmt]) {
@@ -120,7 +138,10 @@ public struct UrkelValidator: Sendable {
         if let initState = file.initState, !stateNames.isEmpty {
             // Each state's successors, so the search visits every transition once rather than once per state.
             var successors: [String: [String]] = [:]
-            func own(_ name: String) -> String { children[name] ?? name }
+            func own(_ name: String) -> String {
+                if let child = children[name] { return child }
+                return name.hasSuffix(".History") ? String(name.dropLast(".History".count)) : name
+            }
             var wildcardDestinations: [String] = []
             for t in transitionStmts {
                 guard let dest = t.destination else { continue }

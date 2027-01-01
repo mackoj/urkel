@@ -31,7 +31,7 @@ summarised at the bottom of this file.
 | `Planned/elevator.urkel` | Elevator | Compound state, `@history`, `after()` auto-close |
 | `checkout.urkel` | Checkout | The README's example: context threading, `@snapshot`, `@observable` |
 | `subscription.urkel` | Subscription | `@pure`, state data, `*` |
-| `reader.urkel` | Reader | Transitions to and from nested states, hooks on them |
+| `reader.urkel` | Reader | Transitions to and from nested states, hooks on them, `@history`, `@snapshot` |
 | `call.urkel` | Call | `@pure` with a compound state, `@snapshot` |
 | `Planned/checkout.urkel` | Checkout | Sequential wizard, guards, `final` with output, progress output |
 | `vending-machine.urkel` | VendingMachine | Complementary guards on same event, coin accumulation |
@@ -48,12 +48,12 @@ summarised at the bottom of this file.
 | Feature | Example(s) |
 |---------|-----------|
 | `machine X @pure` | `subscription`, `call` |
-| `machine X @snapshot` | `checkout`, `player`, `call` |
+| `machine X @snapshot` | `checkout`, `player`, `reader`, `call` |
 | `machine X @snapshot @observable` | `checkout`, `player` |
 | `init(params) State` | `folder-watch`, `price-ticker`, `ble-peripheral` |
 | `state Name(params)` (state-carried data) | `data-fetch` GAP |
 | `final Name(params)` | `data-fetch`, `checkout`, `vending-machine` |
-| `state Name @history` | `media-player`, `elevator` |
+| `state Name @history` | `reader` |
 | `@entry` / `@exit` | `door-lock`, `counter`, `folder-watch`, `runner`, `enemy-ai`, ... |
 | `[guard]` | `door-lock`, `auth`, `checkout`, `ble-scale` |
 | `-*>` in-place handler | `counter`, `folder-watch`, `media-player`, `runner`, `enemy-ai` |

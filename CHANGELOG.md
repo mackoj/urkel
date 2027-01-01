@@ -6,11 +6,14 @@
 
 - **Transitions to and from a nested state**: `Closed -> search -> Open.Searching`, and `Open.Searching -> found -> …`
   outside the braces. `@entry`, `@exit` and `@on` accept `Open.Searching` too.
+- **History**: with `state Open @history { … }`, `Closed -> resume -> Open.History` comes back to the nested state that was
+  left last, or to the initial one the first time. It returns the combined state, and a snapshot keeps the history.
 
 ### Fixed
 
 - A transition written outside the braces from a nested state's short name generated an event that was always refused.
 - An unknown state in a transition between nested states, or in `@on`, is an error. It was accepted.
+- `@history` on a state without nested states, and `.History` of a state without `@history`, are errors that say why.
 
 ## 0.6.0
 

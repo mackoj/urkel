@@ -1,9 +1,9 @@
-## A book reader. Transitions enter and leave nested states from outside them.
-machine Reader
+## A book reader. Transitions enter and leave nested states from outside them, and `resume` comes back to the last one.
+machine Reader @snapshot
 
 @states
   init Closed
-  state Open {
+  state Open @history {
     init Reading
     state Searching
     state Annotating
@@ -18,6 +18,7 @@ machine Reader
 @transitions
   Closed          -> open     -> Open
   Closed          -> search   -> Open.Searching
+  Closed          -> resume   -> Open.History
   Open.Searching  -> found    -> Open.Reading
   Open.Reading    -> annotate -> Open.Annotating
   ## Gives up the note, and keeps the book open.

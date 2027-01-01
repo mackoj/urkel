@@ -95,6 +95,60 @@ extension SwiftSyntaxEmitter {
         }
     }
 
+    // MARK: - History (US-1.11)
+
+    func historyTypeName(_ compound: CompoundStateDecl, in file: EmitPlan) -> String {
+        "\(typeName(from: file.machineName))\(typeName(from: compound.name))History"
+    }
+
+    func historyProperty(_ compound: CompoundStateDecl) -> String { "\(stateCaseName(for: compound.name))History" }
+
+    /// The value before the first visit: the initial child.
+    func initialHistory(_ compound: CompoundStateDecl) -> String {
+        let child = compound.children.first { $0.kind == .`init` } ?? compound.children.first
+        return ".\(stateCaseName(for: child?.name ?? ""))"
+    }
+
+    /// The moves that `move` stands for. `-> Active.History` from outside `Active` is one per child, chosen at run time by
+    /// `property`; from a child, it comes back to that child.
+    private func resolved(_ move: Move, from origin: Origin, in file: EmitPlan)
+        -> (property: String?, moves: [(child: String, move: Move)])
+    {
+        guard let compound = file.historyStates.first(where: { move.destination == "\($0.name).History" }) else {
+            return (nil, [("", move)])
+        }
+        func entering(_ name: String) -> Move {
+            Move(destination: name, effect: move.effect, params: move.params, actions: move.actions, fork: move.fork)
+        }
+        if origin.parent == compound.name { return (nil, [("", entering(origin.name))]) }
+        return (historyProperty(compound), compound.children.map {
+            (stateCaseName(for: $0.name), entering("\(compound.name).\($0.name)"))
+        })
+    }
+
+    /// The phase that `move` enters, or nil when only the machine knows.
+    private func knownDestination(_ move: Move, from origin: Origin, in file: EmitPlan) -> Origin? {
+        let (property, moves) = resolved(move, from: origin, in: file)
+        return property == nil ? moves.first.flatMap { destination($0.move.destination, in: file) } : nil
+    }
+
+    /// The lines that perform `move` and end with `finish`, which receives the new machine as a combined state.
+    private func performing(
+        _ next: Move, from origin: Origin, indent: Int, in file: EmitPlan, finish: (String) -> String
+    ) -> [String] {
+        let pad = String(repeating: " ", count: indent)
+        func lines(_ next: Move, indent: Int) -> [String] {
+            guard let body = move(next, from: origin, indent: indent, in: file) else { return [] }
+            return body.statements
+                + ["\(String(repeating: " ", count: indent))\(finish(body.destination.wrap(body.machine)))"]
+        }
+        let (property, moves) = resolved(next, from: origin, in: file)
+        guard let property else { return moves.flatMap { lines($0.move, indent: indent) } }
+        return ["\(pad)switch \(origin.receiver)_\(property) {"]
+            + moves.flatMap { ["\(pad)case .\($0.child):"] + lines($0.move, indent: indent + 4) }
+            + ["\(pad)}"]
+    }
+
     /// The statements that perform `move` and the expression that builds the machine in its new phase.
     private func move(_ move: Move, from origin: Origin, indent: Int, in file: EmitPlan)
         -> (statements: [String], destination: Origin, machine: String)?
@@ -137,7 +191,7 @@ extension SwiftSyntaxEmitter {
         }
 
         let arguments = constructionArguments(
-            context: context, destination: dest, forked: move.fork?.machine, receiver: this, in: file)
+            context: context, origin: origin, destination: dest, forked: move.fork?.machine, receiver: this, in: file)
         let machine = """
             \(machineType(dest, in: file))(
             \(arguments.map { "\(pad)    \($0)" }.joined(separator: ",\n"))
@@ -153,12 +207,17 @@ extension SwiftSyntaxEmitter {
     }
 
     private func constructionArguments(
-        context: String?, destination: Origin, forked: String?, receiver: String, in file: EmitPlan
+        context: String?, origin: Origin, destination: Origin, forked: String?, receiver: String, in file: EmitPlan
     ) -> [String] {
         var arguments: [String] = []
         if let context { arguments.append("_context: \(context)") }
         if !file.statesWithData.isEmpty {
             arguments.append("_stateData: \(stateDataValue(destination.name, params: destination.params))")
+        }
+        for compound in file.historyStates {
+            let property = "_\(historyProperty(compound))"
+            let last = origin.parent == compound.name ? origin.name.split(separator: ".").last.map(String.init) : nil
+            arguments.append("\(property): \(last.map { ".\(stateCaseName(for: $0))" } ?? "\(receiver)\(property)")")
         }
         arguments.append("_effects: \(receiver)_effects")
         for machine in file.subMachineImports.map(\.name) {
@@ -272,8 +331,12 @@ extension SwiftSyntaxEmitter {
         }
         let list = parameterList(signature(moves.map(\.1), params: params, from: origin, in: file))
 
-        if let (transition, first) = moves.first, transition.guard == nil {
-            guard let body = move(first, from: origin, indent: 8, in: file) else { return [] }
+        if let (transition, first) = moves.first, transition.guard == nil,
+            knownDestination(first, from: origin, in: file) != nil
+        {
+            guard let first = resolved(first, from: origin, in: file).moves.first?.move,
+                let body = move(first, from: origin, indent: 8, in: file)
+            else { return [] }
             let doc = doc ?? ["Transitions from `\(origin.name)` to `\(first.destination)`."]
             return ["""
                 \(doc.map { "    /// \($0)" }.joined(separator: "\n"))
@@ -292,9 +355,8 @@ extension SwiftSyntaxEmitter {
         var hasElse = false
         for (transition, next) in moves where !hasElse {
             let isElse = transition.guard == nil || transition.guard == .else
-            guard let body = move(next, from: origin, indent: isElse ? 8 : 12, in: file) else { continue }
-            let pad = isElse ? "        " : "            "
-            let statements = body.statements + ["\(pad)return \(body.destination.wrap(body.machine))"]
+            let statements = performing(next, from: origin, indent: isElse ? 8 : 12, in: file) { "return \($0)" }
+            guard !statements.isEmpty else { continue }
             switch transition.guard {
             case .named(let guardName):
                 lines.append("        if \(check(guardName)) {")
@@ -312,7 +374,10 @@ extension SwiftSyntaxEmitter {
             })
             lines.append("        return \(origin.wrap("self"))")
         }
-        let summary = doc ?? ["Handles `\(name)`; switch over the result to see which guard matched."]
+        let isGuarded = moves.contains { $0.0.guard != nil }
+        let summary = doc ?? [isGuarded
+            ? "Handles `\(name)`; switch over the result to see which guard matched."
+            : "Transitions from `\(origin.name)` to `\(moves.first?.1.destination ?? "")`: the nested state that was left last."]
         let stays = hasElse ? [] : ["Stays in `\(origin.name)` when no guard matches."]
         return ["""
             \((summary + stays).map { "    /// \($0)" }.joined(separator: "\n"))
@@ -351,12 +416,20 @@ extension SwiftSyntaxEmitter {
             let timed = Move(
                 destination: destination, effect: file.effectName(for: transition),
                 actions: transition.action?.actions ?? [], fork: transition.fork)
-            guard let body = move(timed, from: origin, indent: 8, in: file) else { continue }
+            let known = knownDestination(timed, from: origin, in: file)
+            let result = known.map { machineType($0, in: file) } ?? stateEnumTypeName(for: file.machineName)
+            let body: [String]
+            if known != nil {
+                guard let (statements, _, machine) = move(timed, from: origin, indent: 8, in: file) else { continue }
+                body = statements + ["        return \(machine)"]
+            } else {
+                body = performing(timed, from: origin, indent: 8, in: file) { "return \($0)" }
+            }
             let list = parameterList(signature([timed], params: [], from: origin, in: file))
             methods.append("""
                     /// Performs the timed transition `\(origin.name) → \(destination)`, once `startTimer(onFire:)` fired.
-                    public consuming func to\(typeName(from: destination))(\(list)) async throws -> \(machineType(body.destination, in: file)) {
-                \((body.statements + ["        return \(body.machine)"]).joined(separator: "\n"))
+                    public consuming func to\(typeName(from: destination))(\(list)) async throws -> \(result) {
+                \(body.joined(separator: "\n"))
                     }
                 """)
         }
@@ -591,8 +664,8 @@ extension SwiftSyntaxEmitter {
         let params = signature(moves, params: params, from: origin, in: file)
         for param in params where !list.contains(where: { $0.label == param.label }) { list.append(param) }
         let call = "try await _machine._copy().\(method)(\(forwarded(params)))"
-        guard let first = group.first, first.guard == nil, let name = first.destination?.name,
-            let destination = destination(name, in: file)
+        guard group.first?.guard == nil, let first = moves.first,
+            let destination = knownDestination(first, from: origin, in: file)
         else { return ["_next = \(call)"] }
         return ["_next = \(destination.wrap(call))"]
     }
@@ -699,8 +772,8 @@ extension SwiftSyntaxEmitter {
                 where !list.contains(where: { $0.label == param.label }) {
                     list.append(param)
                 }
-                guard let body = move(next, from: origin, indent: 0, in: file) else { return nil }
-                return body.statements + ["_next = \(body.destination.wrap(body.machine))"]
+                let body = performing(next, from: origin, indent: 0, in: file) { "_next = \($0)" }
+                return body.isEmpty ? nil : body
             }
             return combinedMethod(
                 method, list: list, moves: moves, arms: arms,

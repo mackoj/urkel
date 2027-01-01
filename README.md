@@ -152,6 +152,7 @@ was and you can try again.
 | `Jumping -> always [landed] -> Running` | `autoTransition()`, called when you enter the phase |
 | `state Active { … }` | Nested phases: `PlayerPhase.Active.Playing` |
 | `Closed -> search -> Open.Searching` | Enters a nested state directly; `Open.Searching` can be a source too, and wins over `Open` for the same event |
+| `state Open @history { … }`, `Closed -> resume -> Open.History` | Comes back to the nested state that was left last, or to the initial one. Returns the combined `ReaderState`, since only the machine knows which |
 | `* -> stop -> Stopped` | `stop()` on every phase that isn't final |
 | `@import Sub`, `=> Sub.init`, `@on Sub::State` | A sub-machine carried by its parent, and reactions to it |
 
@@ -265,7 +266,7 @@ machine is in the same state and you can try again. Timers stay yours to start, 
 These are part of the language, and an error when you generate Swift, which says what to write instead:
 
 - **Output events** (`Watching -*> changed(file: URL)` with no action) and **`@parallel` regions**.
-- **History** (`@history`, `-> Active.History`), and dotted references to a child of a sub-machine.
+- Dotted references to a child of a sub-machine, and history in a `@pure` machine.
 - Several `after(…)` in one state, `after(…)` in a compound state or its children, and guards on timers or on `-*>`.
 - Data on a nested state, and arguments in `=> Sub.init(…)`.
 

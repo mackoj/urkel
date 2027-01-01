@@ -220,6 +220,10 @@ public struct SwiftSyntaxEmitter: Sendable {
         if !file.statesWithData.isEmpty {
             properties.append(("_stateData", stateDataEnumName(for: file.machineName), ""))
         }
+        for compound in file.historyStates {
+            properties.append((
+                "_\(historyProperty(compound))", historyTypeName(compound, in: file), " = \(initialHistory(compound))"))
+        }
         properties.append(("_effects", effectsTypeName(for: file.machineName), ""))
         for machine in file.subMachineImports.map(\.name) {
             properties.append((subMachineProperty(machine), "\(subMachineTypeName(machine, in: file))?", " = nil"))
@@ -228,6 +232,16 @@ public struct SwiftSyntaxEmitter: Sendable {
         }
 
         var lines: [String] = ["// MARK: - \(machineTN) State Machine", ""]
+        for compound in file.historyStates {
+            // A snapshot saves it.
+            lines.append("""
+                /// The nested state of `\(compound.name)` that `\(compound.name).History` comes back to.
+                \(file.hasSnapshot ? "public " : "")enum \(historyTypeName(compound, in: file)): \(file.hasSnapshot ? "String, Codable, " : "")Sendable {
+                    case \(compound.children.map { stateCaseName(for: $0.name) }.joined(separator: ", "))
+                }
+
+                """)
+        }
         if hasTimers(in: file) { lines.append(timerType(for: file)) }
         for machine in file.subMachineImports.map(\.name) { lines.append(subMachineType(machine, in: file)) }
         let documentation = file.docComments.isEmpty ? [] : file.docComments.map(\.text) + [""]
