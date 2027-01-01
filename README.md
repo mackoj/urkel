@@ -231,6 +231,25 @@ let diagnostics = UrkelValidator.validate(file)       // [Diagnostic]
 let swift = try SwiftSyntaxEmitter().emit(file: file) // throws(SwiftSyntaxEmitterError)
 ```
 
+### The AST in swift-serialization (experiment)
+
+`UrkelSerialization` conforms the AST to [swift-serialization](https://github.com/swiftlang/swift-serialization),
+Codable's successor, so any of its formats can read and write an `UrkelFile`. Its JSON is the one Codable writes, and
+each reads the other's. On a 200-state machine it encodes 13× faster than Codable and decodes 3.7× faster
+([measurements](docs/performance.md#the-ast-as-json)).
+
+It needs Swift 6.4 and OS 27, so it is behind a trait that is off by default: without it, swift-serialization is
+neither fetched nor built, and the module is empty. Ask for `traits: ["Serialization"]` on the dependency **and** set
+`SWIFT_SERIALIZATION=1` for every build, since a manifest can't see which traits are on:
+
+```swift
+import SerializationJSON
+import UrkelAST
+import UrkelSerialization
+
+let file = try JSONDeserializer().deserialize(UrkelFile.self, from: bytes.span.bytes)
+```
+
 ## Related repositories
 
 - [`urkel-plugin`](https://github.com/mackoj/urkel-plugin): the build plugin with a prebuilt generator.

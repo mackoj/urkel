@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### Added
+
+- `UrkelSerialization`, an experiment: the AST in [swift-serialization](https://github.com/swiftlang/swift-serialization),
+  Codable's successor, behind a `Serialization` trait that is off by default. Needs Swift 6.4 and OS 27.
+
 ## 0.4.0
 
 The repository now holds only the compiler, and the Swift it generates compiles and depends on nothing.

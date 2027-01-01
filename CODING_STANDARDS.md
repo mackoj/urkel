@@ -10,6 +10,8 @@ Read during review. The mechanical rules are enforced by `swift test --package-p
   The umbrella `Urkel` module orchestrates them and owns configuration, the generator and the watch service;
   `UrkelCLI` and the plugins sit on top. Editor and visualization tools belong to
   [urkel-tools](https://github.com/mackoj/urkel-tools).
+- **Experiments stay optional.** `UrkelSerialization` is the AST in swift-serialization, behind the `Serialization` trait.
+  `UrkelAST` never imports it.
 - **Imports follow `Package.swift`.** A module imports only Foundation and the dependencies its target declares. A
   sibling never imports a sibling (validation does not parse; the emitter does not validate).
 - **Swift output goes through `UrkelEmitterSwift`; every other language through a Mustache template.**

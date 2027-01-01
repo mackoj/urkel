@@ -172,7 +172,7 @@ struct WatchAndPluginTests {
             name: "PluginLegacyFixture",
             platforms: [.macOS(.v13)],
             dependencies: [
-                .package(path: "\(packageRoot.path)")
+                .package(name: "Urkel", path: "\(packageRoot.path)")
             ],
             targets: [
                 .executableTarget(

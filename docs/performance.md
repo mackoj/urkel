@@ -102,3 +102,17 @@ Showcase, same Mac, release build, p50 wall clock (µs):
 | Emit Swift, large | 417,333 | 417,333 (1×) |
 
 That is 0.79 ms per machine for parsing, validating and emitting. Parsing, validation and formatting did not change.
+
+## The AST as JSON
+
+The 200-state AST, Codable against the `UrkelSerialization` experiment. p50 wall clock, release build, M-series Mac,
+macOS 27.3, swift-serialization 0.1.2; two runs agreed within 3%:
+
+| | Codable | swift-serialization | |
+|---|---|---|---|
+| Encode | 10.3 ms, 326k retains | 0.75 ms, 4 retains | 13× faster |
+| Decode | 10.0 ms, 264k retains | 2.7 ms, 46k retains | 3.7× faster |
+
+```sh
+SWIFT_SERIALIZATION=1 swift package --package-path Benchmarks benchmark --filter 'JSON.*'
+```
