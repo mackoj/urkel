@@ -18,6 +18,9 @@ Read `CODING_STANDARDS.md` before writing code.
   `docs/architecture-rules.md`. A failure prints the rule, why it exists and how to fix it: fix the code, never add
   a baseline. A new or changed rule needs its rationale and bad and good examples, a `DetectorTests` case, and
   `LLM_CHECK_RECORD=1 swift test --package-path Architecture` to regenerate the document.
+- Fuzzer: `swift run --package-path Fuzz urkel-fuzz` tries random machines and damaged files for about a minute (macOS). Run it
+  for any change to the parser, the validator or the Swift emitter. A new feature joins `MachineWriter` and `Model`, and each bug
+  it finds becomes a test: `docs/fuzzing.md`.
 - Benchmarks: `swift package --package-path Benchmarks benchmark`. A change made for speed or memory states its
   before and after in the pull request; a change to a hot path (parsing, validation, emission) checks it did not
   regress, including on the large synthetic machine. Measuring, comparing and profiling: `docs/performance.md`.

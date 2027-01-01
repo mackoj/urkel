@@ -24,8 +24,9 @@ output/
 # Generated visualizer HTML
 Examples/**/*.html
 
-# Architecture/ and Benchmarks/ are separate packages; only the library pins its dependencies.
+# Architecture/, Benchmarks/ and Fuzz/ are separate packages; only the library pins its dependencies.
 /Architecture/Package.resolved
 /Benchmarks/Package.resolved
 /Benchmarks/.benchmarkBaselines
+/Fuzz/Package.resolved
 /Examples/Showcase/Package.resolved

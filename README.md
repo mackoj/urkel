@@ -364,6 +364,7 @@ let swift = try SwiftSyntaxEmitter().emit(file: file) // throws(SwiftSyntaxEmitt
   mechanical ones, listed in [`docs/architecture-rules.md`](docs/architecture-rules.md).
 - [`Package-Architecture.md`](Sources/Urkel/Urkel.docc/Package-Architecture.md): the modules and the pipeline.
 - [`docs/performance.md`](docs/performance.md): the benchmarks, how to profile, and what has paid off.
+- [`docs/fuzzing.md`](docs/fuzzing.md): the fuzzer, which tries random machines and damaged files.
 - [`userstories/`](userstories/README.md): decisions and the roadmap.
 
 ## Credits
