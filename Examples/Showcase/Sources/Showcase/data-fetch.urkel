@@ -1,6 +1,6 @@
 ## Generic remote data fetch with retry.
 ## Demonstrates: [guard] + [else] on same event/state (US-1.6),
-##               after() for request timeout, output event for loading state stream.
+##               after() for request timeout.
 machine DataFetch
 
 @states
@@ -18,11 +18,9 @@ machine DataFetch
   Loading -> cancel                                 -> Cancelled
 
   Loaded  -> refresh                                -> Loading
-  Loaded  -*> data(value: Data)                     # output: current data stream
 
   Failed  -> retry [retriesRemaining]               -> Loading
   Failed  -> retry [else]                           -> Cancelled  # no retries left
-  Failed  -*> error(reason: any Error)                  # output: latest error stream
 
   * -> cancel -> Cancelled
 

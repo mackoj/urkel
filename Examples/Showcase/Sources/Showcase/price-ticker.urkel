@@ -1,5 +1,5 @@
 ## Real-time price ticker over WebSocket.
-## Demonstrates: output event as stream declaration (no action),
+## Demonstrates: in-place event,
 ##               after() for auto-reconnect back-off, @entry/@exit for socket lifecycle.
 machine PriceTicker
 
@@ -21,7 +21,7 @@ machine PriceTicker
   Connecting   -> connected                          -> Subscribed
   Connecting   -> connectionFailed(error: any Error)     -> Error
 
-  Subscribed   -*> priceUpdate(price: Decimal)       # output: live price stream
+  Subscribed   -*> priceUpdate(price: Decimal) / showPrice
   Subscribed   ->  pause                             -> Paused
   Subscribed   ->  socketError(error: any Error)         -> Error
 

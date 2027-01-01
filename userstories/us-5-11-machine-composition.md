@@ -1,5 +1,8 @@
 # US-5.11: Machine Composition
 
+> **Changed in 0.5.0.** Reactions change `XxxState` in place. Arguments in `=> Sub.init(…)` are an error: pass them in the `makeSub`
+> closure of `client.start`.
+
 ## Objective
 
 Emit the sub-machine embedding infrastructure for machines that use `@import` and

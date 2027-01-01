@@ -1,6 +1,6 @@
 ## Multiplayer game session.
 ## Demonstrates: ->> in-place for lobby roster changes (no exit/re-entry),
-##               [guard] on startGame, @entry/@exit for UI setup, output events,
+##               [guard] on startGame, @entry/@exit for UI setup, in-place events,
 ##               after() for AFK timeout, final Disbanded.
 ## GAP-NOTE: "Lobby -> playerJoined -> Lobby" (agent's version) is a SELF-TRANSITION
 ##           — fires @entry/@exit and resets after() timers each time.
@@ -25,13 +25,12 @@ machine GameSession
   ## In-place: roster changes without exiting Lobby
   Lobby -*> playerJoined(player: Player) / addToRoster
   Lobby -*> playerLeft(player: Player)   / removeFromRoster
-  Lobby -*> roster(players: [Player])                   # output: live roster stream
 
   Lobby   -> startGame [minimumPlayersPresent]          -> Starting
   Starting -> allPlayersReady                           -> InProgress
   Starting -> after(30s)                                -> InProgress   # auto-start timeout
 
-  InProgress -*> scoreUpdate(player: Player, score: Int)  # output: live score stream
+  InProgress -*> scoreUpdate(player: Player, score: Int) / showScore
   InProgress ->  pause                                  -> Paused
   InProgress ->  roundCompleted(scores: [PlayerScore])  -> RoundEnd
 

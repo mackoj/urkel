@@ -143,7 +143,7 @@ correctness by construction), and a **template path** built on
   teams can commit them or generate on-the-fly.
 - **Sendable everywhere.** All generated types, closures, and streams satisfy
   Swift 6 strict concurrency.
-- **Easy to test.** `noop` client, `fromRuntime` builder, borrowing accessors,
+- **Easy to test.** effects that do nothing by default, borrowing accessors,
   and `DependencyKey` conformance make every machine trivially injectable
   in unit tests.
 
@@ -162,7 +162,7 @@ For `machine FolderWatch: FolderContext`:
 | Output event | `borrowing var progress: AsyncStream<Float>` |
 | Guarded transition | `consuming func checkout() async throws -> CheckoutState` |
 | Client | `FolderWatchClient: Sendable` |
-| Test support | `.noop`, `.fromRuntime(_:)`; `DependencyValues.folderWatch` with `dependencyClient` |
+| Test support | `FolderWatchEffects()` does nothing by default; `DependencyValues.folderWatch` with `dependencyClient` |
 
 ### Stories
 
@@ -170,7 +170,7 @@ For `machine FolderWatch: FolderContext`:
 |----|-------|-------|
 | [US-5.1](us-5-1-emitter-infrastructure.md) | Emitter Infrastructure | `swift-syntax` dep, `EmittedFiles`, emitter protocol, file header |
 | [US-5.2](us-5-2-core-machine-emission.md) | Core Machine Emission | Phase namespace, `~Copyable` struct, consuming transitions, state enum |
-| [US-5.3](us-5-3-client-dependency-emission.md) | Client & Dependency Emission | Runtime builder, client struct, `noop`, `fromRuntime`, `DependencyKey` |
+| [US-5.3](us-5-3-client-dependency-emission.md) | Client & Dependency Emission | Effects struct, client struct, `DependencyKey` |
 | [US-5.4](us-5-4-final-state-output.md) | Final State Output | `final Done(result: T)` → typed `borrowing var` property |
 | [US-5.5](us-5-5-state-carried-data.md) | State-Carried Data | `state Loaded(data: Data)` → typed properties via constrained extensions |
 | [US-5.6](us-5-6-actions-and-entry-exit.md) | Actions & Entry/Exit Hooks | Injected action closures, `@entry`/`@exit` composition, firing order |

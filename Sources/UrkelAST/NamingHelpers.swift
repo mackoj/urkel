@@ -3,9 +3,6 @@ import Foundation
 /// What separates the words of a DSL identifier: anything but a letter or digit.
 private let identifierSeparators = CharacterSet.alphanumerics.inverted
 
-/// Where a parameter's type expression stops being its base type name: `Result<A, B>` → `Result`.
-private let typeExprSeparators = CharacterSet(charactersIn: ":<>[]?,")
-
 private func isASCIIAlphanumeric(_ byte: UInt8) -> Bool {
     (UInt8(ascii: "0")...UInt8(ascii: "9")).contains(byte) || (UInt8(ascii: "A")...UInt8(ascii: "Z")).contains(byte)
         || (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte)
@@ -50,32 +47,6 @@ public func variableName(from pascal: String) -> String {
     return String(first).lowercased() + pascal.dropFirst()
 }
 
-/// Derives the storage property name for a transition closure.
-///
-/// Unique per (event, paramTypes) signature to avoid collisions when the
-/// same event appears with different parameter shapes.
-///
-///     event: "connect", params: []         → "_connect"
-///     event: "connect", params: [Error]    → "_connectError"
-public func closurePropertyName(for event: String, params: [Parameter]) -> String {
-    let suffix = params.map { typeName(from: $0.typeExpr.components(separatedBy: typeExprSeparators).first ?? $0.typeExpr) }.joined()
-    return "_\(variableName(from: typeName(from: event)))\(suffix)"
-}
-
-/// Derives the storage property name for a guard predicate closure.
-///
-///     "hasPaymentMethod" → "_hasPaymentMethod"
-public func guardPropertyName(for name: String) -> String {
-    "_\(variableName(from: typeName(from: name)))"
-}
-
-/// Derives the storage property name for an action closure.
-///
-///     "showSpinner" → "_showSpinner"
-public func actionPropertyName(for name: String) -> String {
-    "_\(variableName(from: typeName(from: name)))"
-}
-
 /// The phase namespace type name for a machine.
 ///
 ///     "FolderWatch" → "FolderWatchPhase"
@@ -85,9 +56,11 @@ public func phaseNamespaceName(for machineName: String) -> String {
 
 /// The machine struct type name.
 ///
-///     "FolderWatch" → "FolderWatchMachine"
+///     "FolderWatch"    → "FolderWatchMachine"
+///     "VendingMachine" → "VendingMachine"
 public func machineTypeName(for machineName: String) -> String {
-    "\(typeName(from: machineName))Machine"
+    let name = typeName(from: machineName)
+    return name.hasSuffix("Machine") ? name : "\(name)Machine"
 }
 
 /// The combined state enum type name.
@@ -104,11 +77,18 @@ public func clientTypeName(for machineName: String) -> String {
     "\(typeName(from: machineName))Client"
 }
 
-/// The runtime builder struct type name.
+/// The name of the struct that holds a machine's effects.
 ///
-///     "FolderWatch" → "FolderWatchClientRuntime"
-public func runtimeTypeName(for machineName: String) -> String {
-    "\(typeName(from: machineName))ClientRuntime"
+///     "FolderWatch" → "FolderWatchEffects"
+public func effectsTypeName(for machineName: String) -> String {
+    "\(typeName(from: machineName))Effects"
+}
+
+/// The name of the error for an event that the current phase doesn't handle.
+///
+///     "FolderWatch" → "FolderWatchRefusal"
+public func refusalTypeName(for machineName: String) -> String {
+    "\(typeName(from: machineName))Refusal"
 }
 
 /// The `DependencyValues` accessor property name.

@@ -1,5 +1,5 @@
 ## BLE peripheral driver — reusable sub-machine imported by other BLE machines.
-## Demonstrates: init(params) with service UUIDs, output event (RSSI stream),
+## Demonstrates: init(params) with service UUIDs, in-place event (RSSI),
 ##               Reconnecting sub-loop with guard + [else], @entry/@exit for radio lifecycle.
 ## NOTE: BLEPeripheral is intentionally generic — other machines @import it
 ##       and react to its states via @on. It does NOT import anything itself.
@@ -29,8 +29,8 @@ machine BLEPeripheral
 
   Connected     -> peripheralDisconnected                   -> Reconnecting
 
-  ## Output: live signal strength while connected
-  Connected     -*> rssi(value: Int)
+  ## In-place: live signal strength while connected
+  Connected     -*> rssi(value: Int) / showSignal
 
   Reconnecting  -> retry [retriesRemaining]                 -> Scanning
   Reconnecting  -> retry [else]                             -> Error       # retries exhausted

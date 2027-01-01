@@ -1,5 +1,7 @@
 # US-5.15: Output Event AsyncStream Emission
 
+> **Changed in 0.5.0.** Not implemented. An output event is an error in the Swift emitter rather than being left out.
+
 ## Objective
 
 Fully implement the output-event half of `-*>` (US-1.16 / US-5.8):

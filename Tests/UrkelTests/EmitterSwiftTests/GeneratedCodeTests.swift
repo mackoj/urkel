@@ -23,17 +23,17 @@ struct GeneratedCodeTests {
           * -> remove -> Gone
         """
 
-    @Test("by default the output imports only Foundation")
-    func importsOnlyFoundation() throws {
+    @Test("by default the output imports nothing")
+    func importsNothing() throws {
         let files = try emit(toggle)
         #expect(files.dependency == nil)
         for source in [files.stateMachine, files.client] {
-            #expect(source.split(separator: "\n").filter { $0.contains("import ") } == ["import Foundation"])
+            #expect(!source.contains("import "))
         }
     }
 
-    @Test("a Foundation type in a signature makes the import public")
-    func foundationImportIsPublicWhenNeeded() throws {
+    @Test("a Foundation type in a signature imports Foundation publicly")
+    func foundationIsImportedWhenNeeded() throws {
         let files = try emit("""
             machine Loader
             @states
@@ -59,7 +59,7 @@ struct GeneratedCodeTests {
     func contextlessTransitionsCallTheirClosure() throws {
         let machine = try emit(toggle).stateMachine
         #expect(machine.contains("consuming func flip() async throws -> ToggleMachine<TogglePhase.On>"))
-        #expect(machine.contains("try await _flip()"))
+        #expect(machine.contains("try await _effects.flip()"))
     }
 
     @Test("a guard without an else branch keeps the phase")
@@ -95,17 +95,21 @@ struct GeneratedCodeTests {
 
     @Test("an event, an action and a guard can share a name")
     func namesDoNotCollide() throws {
-        let machine = try emit("""
+        let client = try emit("""
             machine Door
             @states
               init Open
               final Shut
             @entry Shut / lock
             @transitions
-              Open -> lock -> Shut
-            """).stateMachine
-        #expect(machine.contains("let _lock: "))
-        #expect(machine.contains("let _lockAction: "))
+              Open -> lock [lock] -> Shut
+              Open -> lock [else] -> Open
+              Open -> slam -> Shut
+              Open -> slam(force: Int) -> Shut
+            """).client
+        for name in ["lockToShut", "lockToOpen", "lock", "lockGuard", "slam", "slamForce"] {
+            #expect(client.contains("public var \(name): "))
+        }
     }
 
     @Test("a sub-machine is not imported as a module")

@@ -28,12 +28,11 @@ Legacy config keys `swiftImports` and `templateImports` are not supported; prefe
 ## Example
 
 ```text
-machine FolderWatch<FolderWatchContext>
-@compose Indexer
-@factory makeObserver(directory: URL, debounceMs: Int)
+machine FolderWatch: FolderWatchContext
+@import Indexer
 
 @states
-  init Idle
+  init(directory: URL, debounceMs: Int) Idle
   state Running
   final Stopped
 

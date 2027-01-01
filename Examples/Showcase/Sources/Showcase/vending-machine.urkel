@@ -1,7 +1,7 @@
 ## Coin-operated vending machine.
 ## Demonstrates: ->> in-place for coin accumulation (NOT a self-transition —
 ##               coins don't reset the state), [guard] + [else] on same event,
-##               output event for live balance, final with dispensed product.
+##               final with dispensed product.
 ## GAP-NOTE: "AcceptingCoins -> insertCoin -> AcceptingCoins" (agent's version)
 ##           is a SELF-TRANSITION — it exits and re-enters, firing @entry/@exit.
 ##           The correct form is "-*>" which stays in-place.
@@ -22,7 +22,6 @@ machine VendingMachine
 
   ## In-place: accumulate coins without exiting/re-entering the state
   AcceptingCoins -*> insertCoin(cents: Int)         / addCoins
-  AcceptingCoins -*> balance(cents: Int)                            # output: running total
   AcceptingCoins ->  selectItem(code: String) [hasSufficientFunds]  -> DispensingItem
   AcceptingCoins ->  selectItem(code: String) [else]                -> AcceptingCoins
   AcceptingCoins ->  returnCoins                                    -> ReturningCoins

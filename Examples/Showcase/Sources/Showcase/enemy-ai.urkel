@@ -44,8 +44,8 @@ machine EnemyAI
   ## Per-frame: deal damage each frame while in range
   Attacking    -*> always / dealDamagePerFrame
 
-  ## Output event: notify subscribers of damage dealt
-  Attacking    -*> damageDone(amount: Int)
+  ## In-place: show the damage dealt
+  Attacking    -*> damageDone(amount: Int) / showDamage
 
   Fleeing -> always [safeDistanceReached]              -> Patrolling
   Fleeing -> always [cornered]                         -> Attacking

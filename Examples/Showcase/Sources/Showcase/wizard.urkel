@@ -27,6 +27,6 @@ machine Wizard: WizardContext
   Review -> abandon   -> Abandoned
 
   ## In-place: live validation feedback while on a step
-  Step -*> validate(input: String)
+  Step -*> validate(input: String) / check
 
   * -> timeout -> Abandoned

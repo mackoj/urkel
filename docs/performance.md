@@ -92,7 +92,7 @@ tree of it.
 
 ## The 0.4.0 emitter
 
-0.4.0 made the generated Swift compile, which means writing more of it. Both versions on the 20 machines of today's
+0.4.0 made the generated Swift compile, which means writing more of it. Both versions on the 20 machines of that version's
 Showcase, same Mac, release build, p50 wall clock (µs):
 
 | Benchmark | 0.3.1 | 0.4.0 |
@@ -102,3 +102,17 @@ Showcase, same Mac, release build, p50 wall clock (µs):
 | Emit Swift, large | 417,333 | 417,333 (1×) |
 
 That is 0.79 ms per machine for parsing, validating and emitting. Parsing, validation and formatting did not change.
+
+## The 0.5.0 emitter
+
+0.5.0 keeps the user's closures in one `XxxEffects` value, so a transition no longer repeats each of them. Less Swift to
+write also means less to parse back. Both versions on the 18 machines of today's Showcase, same Mac, release build, p50
+wall clock (µs):
+
+| Benchmark | 0.4.1 | 0.5.0 |
+|---|---|---|
+| Emit Swift, showcase | 18,350 | 12,632 (0.69×) |
+| Compile, showcase | 19,137 | 14,467 (0.76×) |
+| Emit Swift, large | 510,919 | 72,745 (0.14×) |
+
+That is 0.80 ms per machine for parsing, validating and emitting. Parsing, validation and formatting did not change.
