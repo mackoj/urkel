@@ -1,5 +1,5 @@
-## A media player: a compound state, a guard, state data and a timer.
-machine Player
+## A media player: a compound state, a guard, state data and a timer. Its state can be saved, and shown by a view.
+machine Player @snapshot @observable
 @states
   init(url: URL) Idle
   state Active {

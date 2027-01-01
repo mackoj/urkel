@@ -22,6 +22,8 @@ extension SwiftSyntaxEmitter {
         let machineName: String
         let contextType: String?
         let isPure: Bool
+        let hasSnapshot: Bool
+        let isObservable: Bool
         let docComments: [DocComment]
         let states: [StateDecl]
         let imports: [ImportDecl]
@@ -60,6 +62,8 @@ extension SwiftSyntaxEmitter {
             machineName = file.machineName
             contextType = file.contextType
             isPure = file.isPure
+            hasSnapshot = file.hasSnapshot
+            isObservable = file.isObservable
             docComments = file.docComments
             states = file.states
             imports = file.imports

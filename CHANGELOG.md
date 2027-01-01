@@ -14,6 +14,15 @@
   client or effects, and its combined state is a value to store in a dictionary, copy and compare. What it would ignore
   is an error: a context, actions, hooks, guards, timers, `always`, `-*>`, sub-machines, and an event value that the next
   state doesn't keep.
+- **`@snapshot`** gives the state and the context of a machine as a `Codable`, `Equatable` value, `state.snapshot`, and
+  `client.restore(_:)` restarts a machine from it without running any effect. On a `@pure` machine, it makes the combined
+  state `Codable`.
+- **`@observable`**, with `@snapshot`, generates `CheckoutModel`: a class for SwiftUI that owns the machine and runs one
+  event at a time. It needs macOS 14 or iOS 17, and imports `Observation`.
+
+### Fixed
+
+- A parameter of the `init` state named `effects` or `context` generated a client that didn't compile.
 
 ## 0.5.0
 

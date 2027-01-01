@@ -323,10 +323,10 @@ public enum DoorLockState: ~Copyable, Sendable {
         </div>
       </div>
       <div class="panel" role="tabpanel" id="panel-player" aria-labelledby="tab-player" hidden>
-        <p>A compound state nests its phases, so <code>PlayerPhase.Active.Playing</code> is a type of its own. <code>fail</code>, <code>seek</code> and <code>stop</code> work in all of them. <code>reason</code> exists only while <code>Broken</code>.</p>
+        <p>A compound state nests its phases, so <code>PlayerPhase.Active.Playing</code> is a type of its own. <code>fail</code>, <code>seek</code> and <code>stop</code> work in all of them. <code>reason</code> exists only while <code>Broken</code>. <code>@snapshot</code> lets you save the state and restart from it, and <code>@observable</code> adds a <code>PlayerModel</code> for SwiftUI.</p>
         <div class="pair">
-          <div class="block"><div class="bar">player.urkel<a href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/player.urkel">Source</a></div><pre tabindex="0"><code class="urkel">## A media player: a compound state, a guard, state data and a timer.
-machine Player
+          <div class="block"><div class="bar">player.urkel<a href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/player.urkel">Source</a></div><pre tabindex="0"><code class="urkel">## A media player: a compound state, a guard, state data and a timer. Its state can be saved, and shown by a view.
+machine Player @snapshot @observable
 @states
   init(url: URL) Idle
   state Active {

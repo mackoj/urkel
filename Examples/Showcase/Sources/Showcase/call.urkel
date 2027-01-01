@@ -1,5 +1,5 @@
-## A phone call, as a `@pure` machine with nested states.
-machine Call @pure
+## A phone call, as a `@pure` machine with nested states that can be saved.
+machine Call @pure @snapshot
 
 @states
   init(number: String) Ringing

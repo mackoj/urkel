@@ -52,6 +52,6 @@ machine Subscription @pure
 ```ebnf
 MachineDecl ::= { Whitespace } "machine" Whitespace Identifier
                 [ { Whitespace } ":" { Whitespace } Identifier ]
-                [ { Whitespace } "@pure" ]
+                { { Whitespace } "@" Modifier }
                 { Whitespace } Newline
 ```

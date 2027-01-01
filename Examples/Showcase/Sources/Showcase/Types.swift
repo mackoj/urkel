@@ -18,7 +18,7 @@ public struct PipelineContext: Sendable { public init() {} }
 public struct SessionContext: Sendable { public init() {} }
 public struct RequestContext: Sendable { public init() {} }
 public struct WizardContext: Sendable { public init() {} }
-public struct CheckoutContext: Sendable {
+public struct CheckoutContext: Codable, Equatable, Sendable {
     public var charged = 0
     public init() {}
 }

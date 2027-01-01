@@ -40,6 +40,8 @@ public enum DiagnosticCode: String, Sendable, Equatable {
     case determinismViolation
     /// A `@pure` machine uses something that needs an effect, or an event value that no state keeps.
     case impureMachine
+    /// `@snapshot` or `@observable` on a machine that can't have it.
+    case invalidModifier
 }
 
 // MARK: - Diagnostic

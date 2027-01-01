@@ -1,5 +1,5 @@
 ## A checkout flow.
-machine Checkout: CheckoutContext
+machine Checkout: CheckoutContext @snapshot @observable
 
 @states
   init  Cart

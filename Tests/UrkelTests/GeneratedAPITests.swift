@@ -248,6 +248,20 @@ struct GeneratedAPITests {
         #expect(files.stateMachine.contains(call))
     }
 
+    @Test func aParameterOfStartDoesNotHideTheClientsProperties() throws {
+        let files = try Self.emit(
+            """
+            machine Transfer: TransferContext
+            @states
+              init(context: Int, effects: String) Idle
+              final Done
+            @transitions
+              Idle -> stop -> Done
+            """)
+        #expect(files.client.contains("_context: self.context(context, effects)"))
+        #expect(files.client.contains("_effects: self.effects"))
+    }
+
     // MARK: - @pure
 
     private static func pure(_ transitions: String, header: String = "@pure", hooks: String = "") -> String {
@@ -315,5 +329,81 @@ struct GeneratedAPITests {
         #expect(files.stateMachine.contains("fileprivate init(amount: Int)"))
         #expect(!files.stateMachine.contains("async"))
         #expect(files.client.split(separator: "\n").allSatisfy { $0.hasPrefix("//") })
+    }
+
+    // MARK: - @snapshot and @observable
+
+    private static func modified(
+        _ modifiers: String, transitions: String = "Idle -> send(amount: Int) -> Sending\n  Sending -> finish -> Done"
+    ) -> String {
+        """
+        machine Transfer\(modifiers)
+        @states
+          init Idle
+          state(amount: Int) Sending
+          final Done
+        @transitions
+          \(transitions)
+        """
+    }
+
+    @Test(
+        "Modifiers keep their order",
+        arguments: [
+            (": TransferContext @snapshot @observable", [.snapshot, .observable]),
+            (" @pure @snapshot  # saved", [.pure, .snapshot]),
+            ("", []),
+        ] as [(String, [MachineModifier])])
+    func modifiersAreParsedAndPrinted(header: String, modifiers: [MachineModifier]) throws {
+        let file = try UrkelParser.parse(Self.modified(header))
+        #expect(file.modifiers == modifiers)
+        #expect(try UrkelParser.parse(UrkelParser().printFile(file)) == file)
+    }
+
+    @Test func aRepeatedModifierIsAnError() {
+        let error = #expect(throws: UrkelParseError.self) { try UrkelParser.parse(Self.modified(" @snapshot @snapshot")) }
+        #expect(error?.message.contains("'@snapshot' is written twice") == true)
+        #expect(error?.line == 1)
+    }
+
+    @Test(
+        "A modifier that the machine can't have is an error",
+        arguments: [
+            (" @observable", "Idle -> stop -> Done", "Add '@snapshot'"),
+            (" @pure @observable", "Idle -> stop -> Done", "Remove '@observable'"),
+            (" @snapshot", "Idle -> stop -> Done => Bank.init", "can't hold the sub-machine 'Bank'"),
+            (" @snapshot", "@on Bank::Closed -> Done", "can't hold the sub-machine 'Bank'"),
+            (" @snapshot", "Idle -> snapshot -> Done", "The event 'snapshot'"),
+            (" @snapshot @observable", "Idle -> isBusy -> Done", "The event 'isBusy'"),
+        ])
+    func invalidModifier(modifiers: String, transitions: String, message: String) throws {
+        let file = try UrkelParser.parse(Self.modified(modifiers, transitions: transitions))
+        let messages = UrkelValidator.validate(file).filter { $0.code == .invalidModifier && $0.severity == .error }.map(\.message)
+        #expect(messages.count == 1)
+        #expect(messages.first?.contains(message) == true, "\(messages)")
+    }
+
+    @Test(arguments: [" @snapshot", " @snapshot @observable", " @pure @snapshot", ": TransferContext @snapshot @observable"])
+    func aValidModifierIsAccepted(modifiers: String) throws {
+        let file = try UrkelParser.parse(Self.modified(modifiers))
+        #expect(!UrkelValidator.validate(file).contains { $0.severity == .error })
+    }
+
+    /// Codable and Observation are asked of those who opt in only.
+    @Test func nothingIsGeneratedWithoutTheModifiers() throws {
+        let plain = try Self.emit(Self.modified("")).stateMachine
+        for word in ["Codable", "Snapshot", "Observation", "Model"] { #expect(!plain.contains(word)) }
+        let snapshot = try Self.emit(Self.modified(" @snapshot")).stateMachine
+        #expect(snapshot.contains("public struct TransferSnapshot: Codable, Equatable, Sendable {"))
+        #expect(!snapshot.contains("Observation"))
+        let observable = try Self.emit(Self.modified(" @snapshot @observable")).stateMachine
+        #expect(observable.contains("public import Observation"))
+        #expect(observable.contains("public final class TransferModel {"))
+    }
+
+    @Test func thePureSnapshotIsTheStateItself() throws {
+        let files = try Self.emit(Self.modified(" @pure @snapshot"))
+        #expect(files.stateMachine.contains("public enum TransferState: Codable, Equatable, Sendable {"))
+        #expect(!files.stateMachine.contains("TransferSnapshot"))
     }
 }

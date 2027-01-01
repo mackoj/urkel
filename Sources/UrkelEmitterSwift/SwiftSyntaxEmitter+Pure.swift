@@ -20,6 +20,11 @@ extension SwiftSyntaxEmitter {
         """
     }
 
+    /// A `@snapshot` of a value is the value itself: it only has to be `Codable`.
+    private func valueConformances(in file: EmitPlan) -> String {
+        file.hasSnapshot ? "Codable, Equatable, Sendable" : "Equatable, Sendable"
+    }
+
     // MARK: - Phases
 
     private func emitPurePhases(for file: EmitPlan) -> String {
@@ -28,7 +33,7 @@ extension SwiftSyntaxEmitter {
             let properties = state.params.map { "\(pad)    public let \($0.label): \($0.typeExpr)\n" }.joined()
             let assignments = state.params.map { "self.\($0.label) = \($0.label)" }.joined(separator: "; ")
             return """
-                \(docLines(state.docComments.map(\.text) + phaseDoc(for: state.kind), indent: indent))\(pad)public struct \(typeName(from: state.name)): Equatable, Sendable {
+                \(docLines(state.docComments.map(\.text) + phaseDoc(for: state.kind), indent: indent))\(pad)public struct \(typeName(from: state.name)): \(valueConformances(in: file)) {
                 \(properties)\(pad)    fileprivate init(\(parameterList(state.params))) {\(assignments.isEmpty ? "" : " \(assignments) ")}
                 \(pad)}
                 """
@@ -49,7 +54,7 @@ extension SwiftSyntaxEmitter {
         return """
             // MARK: - \(machineTN) Phases
 
-            /// The phases of a \(machineTN) machine, with the data that each one carries. Only the machine creates them.
+            /// The phases of a \(machineTN) machine, with the data that each one carries. Only the machine\(file.hasSnapshot ? " or a decoder" : "") creates them.
             public enum \(phaseNamespaceName(for: file.machineName)) {
             \(phases.joined(separator: "\n"))
             }
@@ -152,7 +157,7 @@ extension SwiftSyntaxEmitter {
             return """
                 // MARK: - \(typeName(from: file.machineName)) \(typeName(from: compound.name)) Inner State
 
-                public enum \(innerStateEnumName(for: compound.name, machineName: file.machineName)): Equatable, Sendable {
+                public enum \(innerStateEnumName(for: compound.name, machineName: file.machineName)): \(valueConformances(in: file)) {
                 \(cases.joined(separator: "\n"))
                 }
                 """
@@ -189,7 +194,7 @@ extension SwiftSyntaxEmitter {
             /// A \(machineTN) machine whose phase is known only at run time: a value to store, copy and compare.
             ///
             /// Each event changes it in place. One that the phase doesn't handle throws `\(refusalTypeName(for: file.machineName))` and changes nothing.
-            public enum \(stateT): Equatable, Sendable {
+            public enum \(stateT): \(valueConformances(in: file)) {
             \(cases.joined(separator: "\n"))
 
             \(members.joined(separator: "\n\n"))

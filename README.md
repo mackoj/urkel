@@ -140,6 +140,8 @@ was and you can try again.
 | `machine Checkout: CheckoutContext` | Every transition effect receives the context and returns the next one |
 | `machine Toggle` | No context: effects take the event's parameters and capture the rest |
 | `machine Subscription @pure` | No effects at all: see [Machines without effects](#machines-without-effects) |
+| `machine Checkout: CheckoutContext @snapshot` | The state as a value, to save and restart from: see [Save a machine](#save-a-machine) |
+| `machine Checkout: CheckoutContext @snapshot @observable` | A class that owns the machine: see [Show a machine in SwiftUI](#show-a-machine-in-swiftui) |
 | `init(url: URL) Idle` | Parameters of the client's `start` |
 | `state(reason: String) Broken` | A `borrowing` property that exists in that phase only |
 | `Paused -> resume [allowed] -> Playing` | Returns the combined `PlayerState` enum to switch on; a false guard keeps the phase. `allowed` receives the values of the event |
@@ -197,6 +199,65 @@ and its types must be `Equatable`. A state keeps what the event doesn't give: af
 
 Anything that needs an effect is an error: a context, actions, hooks, guards, timers, `always`, `-*>` and sub-machines. So
 is an event value that the next state doesn't keep.
+
+### Save a machine
+
+Add `@snapshot` to get the machine's state and context as a value, and a way to restart from it:
+
+```text
+machine Checkout: CheckoutContext @snapshot
+```
+
+```swift
+let data = try JSONEncoder().encode(state.snapshot)   // a CheckoutSnapshot
+
+let saved = try JSONDecoder().decode(CheckoutSnapshot.self, from: data)
+var state = client.restore(saved)                     // a CheckoutState, in the same phase
+```
+
+- The context and the data of the states must be `Codable` and `Equatable`.
+- Restoring runs no effect, hook or action, and starts no timer. Start again what the phase needs, such as
+  `state.startTimer { … }`.
+- A snapshot restarts the machine in any state, without going through its events. That is why a machine has to ask for it.
+- States are saved by name: if you rename one, older snapshots no longer decode.
+- A machine with sub-machines can't have `@snapshot`: the snapshot would lose them.
+
+On a `@pure` machine, `@snapshot` makes `SubscriptionState` itself `Codable`.
+
+### Show a machine in SwiftUI
+
+Add `@observable` too, and Urkel writes `CheckoutModel`, a class that owns the machine:
+
+```text
+machine Checkout: CheckoutContext @snapshot @observable
+```
+
+```swift
+struct CheckoutView: View {
+    @State var model: CheckoutModel   // CheckoutModel(CheckoutState(client.start()))
+    @State private var message = ""
+
+    var body: some View {
+        switch model.snapshot.state {
+        case .cart:
+            Button("Pay") { Task { await pay() } }.disabled(model.isBusy)
+            Text(message)
+        case .paying: ProgressView()
+        case .receipt: Text("Paid \(model.snapshot.context.charged)")
+        }
+    }
+
+    private func pay() async {
+        do { try await model.pay(amount: 4_200) } catch { message = "Not paid. Try again." }
+    }
+}
+```
+
+The model runs one event at a time: a second tap throws `CheckoutModel.Busy` and doesn't pay twice. After an error, the
+machine is in the same state and you can try again. Timers stay yours to start, with `model.startTimer { … }`.
+
+`CheckoutModel` needs macOS 14, iOS 17, tvOS 17 or watchOS 10, and imports `Observation`, which comes with Swift. A
+`@pure` machine doesn't need a model: keep its state in `@State`.
 
 ### What doesn't work yet
 

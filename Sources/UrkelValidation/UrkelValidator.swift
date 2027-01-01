@@ -85,6 +85,7 @@ public struct UrkelValidator: Sendable {
         for case .compound(let compound) in file.states { checkDestinations(compound.innerTransitions) }
 
         if file.isPure { checkPurity(of: file, diagnostics: &diagnostics) }
+        if file.hasSnapshot || file.isObservable { checkModifiers(of: file, diagnostics: &diagnostics) }
 
         // 4. Entry/exit hook reference checks
         for hook in file.entryExitHooks {
@@ -186,6 +187,35 @@ public struct UrkelValidator: Sendable {
     }
 
     // MARK: - Private helpers
+
+    /// What `@snapshot` and `@observable` need from the rest of the machine.
+    private static func checkModifiers(of file: UrkelFile, diagnostics: inout [Diagnostic]) {
+        func report(_ message: String) {
+            diagnostics.append(Diagnostic(severity: .error, code: .invalidModifier, message: message))
+        }
+
+        if file.isPure {
+            if file.isObservable {
+                report("A @pure machine is already a value that SwiftUI can hold in '@State'. Remove '@observable'")
+            }
+            return
+        }
+        if !file.hasSnapshot { report("'@observable' shows the machine's snapshot. Add '@snapshot'") }
+
+        var machines = file.transitionStmts.compactMap { $0.fork?.machine }
+        for case .machine(let name) in file.reactiveStmts.map(\.source.target) { machines.append(name) }
+        if let machine = machines.first {
+            report("A snapshot can't hold the sub-machine '\(machine)'. Remove '@snapshot', or the sub-machine")
+        }
+
+        // The names that the modifiers add next to the events.
+        let reserved = ["snapshot"] + (file.isObservable ? ["isBusy"] : [])
+        var transitions = file.transitionStmts
+        for case .compound(let compound) in file.states { transitions += compound.innerTransitions }
+        for name in reserved where transitions.contains(where: { $0.event.summary == name }) {
+            report("The event '\(name)' has the name of a generated property. Rename it")
+        }
+    }
 
     /// A `@pure` machine only moves between states. What it would otherwise ignore is an error.
     private static func checkPurity(of file: UrkelFile, diagnostics: inout [Diagnostic]) {

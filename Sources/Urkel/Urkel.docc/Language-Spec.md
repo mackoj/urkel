@@ -7,6 +7,9 @@ This article describes the `.urkel` format in practical terms.
 - `machine` declares the machine name and optional context type (`machine Name: Context`).
 - `@pure` after the machine name declares a machine without effects: it only moves between states, and everything that
   would need an effect is an error. See <doc:Generated-Runtime-API>.
+- `@snapshot` lets the machine's state be saved as a value, and a machine restart from it.
+- `@observable`, with `@snapshot`, also generates a class that owns the machine for SwiftUI. Modifiers come after the
+  context, in any order.
 - `@compose` optionally declares composed machines that may be forked in transitions.
 - `@factory` names the initializer/factory method for the generated client.
 - `@states` defines the typestate markers.
@@ -77,7 +80,8 @@ UrkelFile        ::= { TriviaLine }
                      TransitionsBlock
                      { TriviaLine }
 
-MachineDecl      ::= { Whitespace } "machine" Whitespace Identifier [ ContextDecl ] [ { Whitespace } "@pure" ] Newline
+MachineDecl      ::= { Whitespace } "machine" Whitespace Identifier [ ContextDecl ] { { Whitespace } "@" Modifier } Newline
+Modifier         ::= "pure" | "snapshot" | "observable"
 ContextDecl      ::= { Whitespace } ":" { Whitespace } Identifier
 ComposeDecl      ::= { Whitespace } "@compose" Whitespace Identifier Newline
 FactoryDecl      ::= { Whitespace } "@factory" Whitespace Identifier "(" [ ParameterList ] ")" Newline

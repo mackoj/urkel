@@ -7,7 +7,7 @@ What Urkel writes for a machine. The examples use `Checkout.urkel`, declared as 
 - `CheckoutMachine.swift`: the phases, the machine and the combined state.
 - `CheckoutClient.swift`: the effects you provide, and the client that starts machines with them.
 
-They import Foundation when the machine names one of its types, and whatever `imports.swift` lists in
+They import Foundation when the machine names one of its types, Observation when it is `@observable`, and whatever `imports.swift` lists in
 `urkel-config.json`. For a Foundation type that Urkel doesn't recognise, write `@import Foundation` in the machine. No
 Urkel module is linked.
 
@@ -99,6 +99,40 @@ owner calls `toGreen()`. Leaving `Red` any other way cancels the timer.
 
 The data of its states must be `Equatable`. `SubscriptionClient.swift` is still written, with a comment only, because the
 build plugin declares its files before it reads the machine.
+
+## Snapshots
+
+`machine Checkout: CheckoutContext @snapshot` also generates:
+
+- `CheckoutSnapshot`: a `Codable`, `Equatable` struct with the `state`, an enum that carries each state's data, and the
+  `context`. A nested state has its own name only: `.playing`, not `.active(.playing)`.
+- `CheckoutState.snapshot`, which takes one.
+- `CheckoutClient.restore(_:)`, which returns a `CheckoutState` in the same phase. It runs no effect, hook or action, and
+  starts no timer.
+
+The context and the data of the states must be `Codable` and `Equatable`. Restoring skips the events that lead to a
+state, so without the modifier there is no way to do it. A machine with sub-machines can't be `@snapshot`.
+
+On a `@pure` machine, the modifier makes `SubscriptionState`, and the phases in it, `Codable`. There is no other type.
+
+## The model
+
+`machine Checkout: CheckoutContext @snapshot @observable` also generates `CheckoutModel`, a `@MainActor`, `@Observable`
+class for SwiftUI. It owns the machine and has every event of `CheckoutState`:
+
+- `snapshot` is where the machine is. While an event runs, it is where the machine was before.
+- `isBusy` tells whether an event is running. Another one sent in the meantime throws `CheckoutModel.Busy` and does
+  nothing. That includes in-place events and timed moves.
+- After an error, the machine is where it was.
+
+Create it with `CheckoutModel(CheckoutState(client.start()))` or `CheckoutModel(client.restore(saved))`. It needs macOS 14,
+iOS 17, tvOS 17 or watchOS 10.
+
+To run a timer, hold the model weakly:
+
+```swift
+try await model.startTimer { [weak model] in try? await model?.toIdle() }
+```
 
 ## swift-dependencies
 

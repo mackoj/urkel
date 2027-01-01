@@ -45,6 +45,8 @@ Epic 1 covers the complete DSL specification from the ground up: starting from t
 | [US-1.19](us-1-19-state-carried-data.md) | State-Carried Data | `state Name(params)` — typed data on any state kind |
 | [US-1.20](us-1-20-invariants.md) | Machine Invariants | `@invariants` block — structural graph properties |
 | [US-1.21](us-1-21-pure-machines.md) | Pure Machines | `machine Name @pure` — no effects, a value to store and copy |
+| [US-1.22](us-1-22-snapshots.md) | Snapshots | `machine Name @snapshot` — save the state, restart from it |
+| [US-1.23](us-1-23-observable-machines.md) | Observable Machines | `machine Name @snapshot @observable` — a class that owns it for SwiftUI |
 
 ---
 

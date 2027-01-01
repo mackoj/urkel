@@ -28,7 +28,8 @@ public enum GeneratedAccessLevel: String, Sendable, Codable {
 /// try files.stateMachine.write(to: url, atomically: true, encoding: .utf8)
 /// ```
 ///
-/// The generated code imports Foundation only when the machine names one of its types. Pass `dependencyClient: true` to also register the client with
+/// The generated code imports Foundation only when the machine names one of its types, and Observation only for an
+/// `@observable` machine. Pass `dependencyClient: true` to also register the client with
 /// [swift-dependencies](https://github.com/pointfreeco/swift-dependencies), which the target must then link.
 ///
 /// The emitter holds only its options, so one value can be shared across tasks.
@@ -93,13 +94,16 @@ public struct SwiftSyntaxEmitter: Sendable {
     /// A type from an imported module may appear in a public signature, so its import is public: a client may build
     /// with `InternalImportsByDefault` (SE-0409). An unused public import is a warning, so each file imports
     /// Foundation only when it names one of its types.
-    private func emitImportsBlock(for file: EmitPlan, foundation: Bool, dependencies: Bool = false) -> String {
+    private func emitImportsBlock(for file: EmitPlan, foundation: Bool, dependencies: Bool = false, observation: Bool = false)
+        -> String
+    {
         let level = dependencies ? "" : "public "
         var lines: [String] = []
         if dependencies { lines.append("public import Dependencies") }
         if foundation { lines.append("\(level)import Foundation") }
+        if observation { lines.append("\(level)import Observation") }
         // A sub-machine is generated in the same module; the other imports are Swift modules.
-        let skipped = Set(file.subMachineImports.map(\.name) + ["Foundation", "Dependencies"])
+        let skipped = Set(file.subMachineImports.map(\.name) + ["Foundation", "Dependencies"] + (observation ? ["Observation"] : []))
         for name in file.imports.map(\.name) where !skipped.contains(name) {
             lines.append("\(level)import \(name)")
         }
@@ -415,14 +419,19 @@ public struct SwiftSyntaxEmitter: Sendable {
         let inputs = initParams.map { "\($0.label): \($0.typeExpr)" }
             + machines.map { "make\(typeName(from: $0)): @escaping @Sendable () -> \(stateEnumTypeName(for: $0))" }
 
+        // A parameter of `start` may have the name of a property.
+        func own(_ property: String) -> String {
+            initParams.contains { $0.label == property } ? "self.\(property)" : property
+        }
+
         var arguments: [String] = []
         if file.contextType != nil {
-            arguments.append("_context: context(\(initParams.map(\.label).joined(separator: ", ")))")
+            arguments.append("_context: \(own("context"))(\(initParams.map(\.label).joined(separator: ", ")))")
         }
         if !file.statesWithData.isEmpty {
             arguments.append("_stateData: \(stateDataValue(initState, params: initParams))")
         }
-        arguments.append("_effects: effects")
+        arguments.append("_effects: \(own("effects"))")
         for name in machines.map({ typeName(from: $0) }) { arguments.append("_make\(name): make\(name)") }
 
         let contextT = file.contextType.map { context in
@@ -490,7 +499,7 @@ public struct SwiftSyntaxEmitter: Sendable {
         }
         var parts: [String] = [
             fileHeader(for: file),
-            emitImportsBlock(for: file, foundation: file.machineNeedsFoundation),
+            emitImportsBlock(for: file, foundation: file.machineNeedsFoundation, observation: file.isObservable),
             ""
         ]
         let dataEnum = emitStateDataEnum(for: file)
@@ -510,6 +519,8 @@ public struct SwiftSyntaxEmitter: Sendable {
         let dataAccessors = emitStateDataAccessors(for: file)
         if !dataAccessors.isEmpty { parts += [dataAccessors, ""] }
         parts.append(emitStateEnum(for: file))
+        if file.hasSnapshot { parts += ["", emitSnapshot(for: file)] }
+        if file.isObservable { parts += ["", emitModel(for: file)] }
         let reactiveExt = emitReactiveExtension(for: file)
         if !reactiveExt.isEmpty { parts += ["", reactiveExt] }
         return parts.filter { !$0.isEmpty }.joined(separator: "\n")

@@ -1,4 +1,5 @@
 import Foundation
+import Observation
 import Showcase
 import Testing
 
@@ -287,5 +288,119 @@ struct ShowcaseTests {
         #expect(throws: CallRefusal(event: .hold, state: .onHold)) { try call.hold() }
         try call.hangUp(reason: "done")
         #expect(call == CallState(CallMachine(number: "1").answer().hangUp(reason: "done")))
+    }
+
+    // MARK: - @snapshot
+
+    private func saved<Value: Codable>(_ value: Value) throws -> Value {
+        try JSONDecoder().decode(Value.self, from: JSONEncoder().encode(value))
+    }
+
+    @Test func aSnapshotRestartsTheMachineWhereItWas() async throws {
+        var effects = CheckoutEffects()
+        effects.pay = { context, amount in
+            var context = context
+            context.charged = amount
+            return context
+        }
+        let client = CheckoutClient(context: { CheckoutContext() }, effects: effects)
+        var checkout = CheckoutState(client.start())
+        try await checkout.pay(amount: 5)
+
+        var restored = client.restore(try saved(checkout.snapshot))
+        try await restored.succeed()
+        var context = CheckoutContext()
+        context.charged = 5
+        #expect(restored.snapshot == CheckoutSnapshot(state: .receipt, context: context))
+        #expect(checkout.snapshot.state == .paying)
+    }
+
+    /// Every kind of state: with data, nested, and bare.
+    @Test(arguments: [
+        .idle(url: URL(fileURLWithPath: "/a")), .buffering, .playing, .paused, .broken(reason: "offline"), .stopped,
+    ] as [PlayerSnapshot.State])
+    func everyStateIsSavedAndRestored(state: PlayerSnapshot.State) async throws {
+        let log = Log()
+        var effects = PlayerEffects()
+        effects.show = { await log.add("show") }
+        let snapshot = PlayerSnapshot(state: state)
+        let restored = PlayerClient(effects: effects).restore(try saved(snapshot))
+        #expect(restored.snapshot == snapshot)
+        #expect(await log.items.isEmpty)
+    }
+
+    @Test func aPureStateIsItsOwnSnapshot() throws {
+        var call = CallState(number: "112")
+        #expect(try saved(call) == call)
+        try call.answer()
+        #expect(try saved(call) == call)
+        try call.hangUp(reason: "done")
+        #expect(try saved(call) == call)
+    }
+
+    // MARK: - @observable
+
+    /// The second tap arrives while the first one is paying.
+    @MainActor @Test(.timeLimit(.minutes(1))) func aModelRunsOneEventAtATime() async throws {
+        let log = Log()
+        let (started, start) = AsyncStream<Void>.makeStream()
+        let (released, release) = AsyncStream<Void>.makeStream()
+        var effects = CheckoutEffects()
+        effects.pay = { context, amount in
+            await log.add("pay \(amount)")
+            start.finish()
+            for await _ in released {}
+            return context
+        }
+        let client = CheckoutClient(context: { CheckoutContext() }, effects: effects)
+        let model = CheckoutModel(CheckoutState(client.start()))
+
+        async let first: Void = model.pay(amount: 1)
+        for await _ in started {}
+        #expect(model.isBusy)
+        #expect(model.snapshot.state == .cart)
+        await #expect(throws: CheckoutModel.Busy.self) { try await model.pay(amount: 2) }
+        #expect(model.isBusy)
+        release.finish()
+        try await first
+
+        #expect(!model.isBusy)
+        #expect(model.snapshot.state == .paying)
+        #expect(await log.items == ["pay 1"])
+    }
+
+    @MainActor @Test func aModelStaysInItsStateAfterAnError() async throws {
+        var effects = CheckoutEffects()
+        effects.pay = { context, amount in
+            if amount < 0 { throw Offline() }
+            return context
+        }
+        let model = CheckoutModel(CheckoutState(CheckoutClient(context: { CheckoutContext() }, effects: effects).start()))
+        await #expect(throws: Offline.self) { try await model.pay(amount: -1) }
+        await #expect(throws: CheckoutRefusal(event: .succeed, state: .cart)) { try await model.succeed() }
+        #expect(model.snapshot.state == .cart)
+        #expect(!model.isBusy)
+        try await model.pay(amount: 1)
+        #expect(model.snapshot.state == .paying)
+    }
+
+    @MainActor @Test func aModelTellsSwiftUIWhenItChanges() async throws {
+        let model = PlayerModel(PlayerState(player(log: Log())))
+        await confirmation { changed in
+            withObservationTracking { _ = model.snapshot } onChange: { changed() }
+            try? await model.load()
+        }
+        #expect(model.snapshot.state == .buffering)
+    }
+
+    @MainActor @Test(.timeLimit(.minutes(1))) func aModelsTimerFires() async throws {
+        let model = PlayerModel(PlayerClient().restore(PlayerSnapshot(state: .broken(reason: "offline"))))
+        let (fired, continuation) = AsyncStream<Void>.makeStream()
+        try await model.startTimer { [weak model] in
+            try? await model?.toIdle(url: URL(fileURLWithPath: "/b"))
+            continuation.finish()
+        }
+        for await _ in fired {}
+        #expect(model.snapshot.state == .idle(url: URL(fileURLWithPath: "/b")))
     }
 }

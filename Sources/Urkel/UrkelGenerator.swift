@@ -112,7 +112,7 @@ public struct UrkelGenerator: Sendable {
             file = UrkelFile(
                 machineName: fallbackName,
                 contextType: file.contextType,
-                isPure: file.isPure,
+                modifiers: file.modifiers,
                 docComments: file.docComments,
                 imports: file.imports,
                 parallels: file.parallels,
@@ -132,7 +132,7 @@ public struct UrkelGenerator: Sendable {
             file = UrkelFile(
                 machineName: file.machineName,
                 contextType: file.contextType,
-                isPure: file.isPure,
+                modifiers: file.modifiers,
                 docComments: file.docComments,
                 imports: file.imports + extra,
                 parallels: file.parallels,
@@ -168,7 +168,7 @@ public struct UrkelGenerator: Sendable {
                 renderFile = UrkelFile(
                     machineName: file.machineName,
                     contextType: file.contextType,
-                    isPure: file.isPure,
+                    modifiers: file.modifiers,
                     docComments: file.docComments,
                     imports: tplImports.map { ImportDecl(name: $0) },
                     parallels: file.parallels,
@@ -189,7 +189,7 @@ public struct UrkelGenerator: Sendable {
                 renderFile = UrkelFile(
                     machineName: file.machineName,
                     contextType: file.contextType,
-                    isPure: file.isPure,
+                    modifiers: file.modifiers,
                     docComments: file.docComments,
                     imports: tplImports.map { ImportDecl(name: $0) },
                     parallels: file.parallels,
