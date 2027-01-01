@@ -85,8 +85,9 @@ struct TransitionStmtParser: Parser {
         // Optional / action1, action2
         var actionClause: ActionClause? = nil
         if input.first == "/" {
-            actionClause = try ActionClauseParser().parse(&input)
+            actionClause = try ActionClauseParser(lineNum: lineNum).parse(&input)
         }
+        try input.expectEndOfStatement(lineNum: lineNum)
 
         return TransitionStmt(
             source: source,

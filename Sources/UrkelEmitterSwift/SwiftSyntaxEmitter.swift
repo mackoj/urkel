@@ -112,16 +112,14 @@ public struct SwiftSyntaxEmitter: Sendable {
         let cases = file.states.map { stateDecl -> String in
             switch stateDecl {
             case .simple(let state):
-                let tn  = typeName(from: state.name)
-                let doc = phaseDoc(for: state.kind)
-                return "    \(doc)public enum \(tn) {}"
+                let doc = docLines(state.docComments.map(\.text) + phaseDoc(for: state.kind), indent: 4)
+                return "\(doc)    public enum \(typeName(from: state.name)) {}"
             case .compound(let compound):
-                let tn = typeName(from: compound.name)
                 let childCases = compound.children.map { child -> String in
-                    let ctn = typeName(from: child.name)
-                    return "        public enum \(ctn) {}"
+                    "\(docLines(child.docComments.map(\.text), indent: 8))        public enum \(typeName(from: child.name)) {}"
                 }.joined(separator: "\n")
-                return "    public enum \(tn) {\n\(childCases)\n    }"
+                let doc = docLines(compound.docComments.map(\.text), indent: 4)
+                return "\(doc)    public enum \(typeName(from: compound.name)) {\n\(childCases)\n    }"
             }
         }.joined(separator: "\n")
         return """
@@ -135,12 +133,17 @@ public struct SwiftSyntaxEmitter: Sendable {
         """
     }
 
-    private func phaseDoc(for kind: StateKind) -> String {
+    private func phaseDoc(for kind: StateKind) -> [String] {
         switch kind {
-        case .`init`:  return "/// The initial phase.\n    "
-        case .final:   return "/// A terminal phase — no further transitions.\n    "
-        case .state:   return ""
+        case .`init`:  return ["The initial phase."]
+        case .final:   return ["A terminal phase — no further transitions."]
+        case .state:   return []
         }
+    }
+
+    /// `lines` as doc comments, each ending with a newline.
+    private func docLines(_ lines: [String], indent: Int) -> String {
+        lines.map { "\(String(repeating: " ", count: indent))///\($0.isEmpty ? "" : " \($0)")\n" }.joined()
     }
 
     // MARK: - State Data Enum (US-5.4/5.5)
@@ -218,12 +221,17 @@ public struct SwiftSyntaxEmitter: Sendable {
         var lines: [String] = []
         lines.append("// MARK: - \(machineTN) State Machine")
         lines.append("")
+        if hasTimerPhases { lines.append(timerType(for: file)) }
+        let documentation = file.docComments.isEmpty ? [] : file.docComments.map(\.text) + [""]
         lines.append("""
-        /// A type-safe, move-only \(machineTN) state machine.
+        \(docLines(documentation, indent: 0))/// A type-safe, move-only \(machineTN) state machine.
         ///
         /// The current phase is encoded in the `Phase` phantom type parameter.
         /// Transition methods are only available in the matching phase —
         /// invalid transitions are compile-time errors.
+        ///
+        /// A transition consumes the machine. If it throws, the machine is gone, and the `@exit` hooks of the
+        /// phase it was leaving have already run.
         public struct \(structName)<Phase>: ~Copyable, Sendable {
         """)
 
@@ -234,7 +242,7 @@ public struct SwiftSyntaxEmitter: Sendable {
             lines.append("    fileprivate let _stateData: \(sdEnumName)")
         }
         if hasTimerPhases {
-            lines.append("    fileprivate var _timerTask: Task<Void, Never>?")
+            lines.append("    fileprivate var _timer: \(timerTypeName(for: file))?")
         }
         for info in closureInfos {
             lines.append("    fileprivate let \(info.propName): \(info.closureTypeStr(ctx: hasContext ? ctx : nil))")
@@ -265,7 +273,6 @@ public struct SwiftSyntaxEmitter: Sendable {
         var initParts: [String] = []
         if hasContext { initParts.append("        _context: \(ctx)") }
         if hasStateData { initParts.append("        _stateData: \(sdEnumName) = .none") }
-        if hasTimerPhases { initParts.append("        _timerTask: Task<Void, Never>? = nil") }
         for info in closureInfos {
             initParts.append("        \(info.propName): @escaping \(info.closureTypeStr(ctx: hasContext ? ctx : nil))")
         }
@@ -294,7 +301,6 @@ public struct SwiftSyntaxEmitter: Sendable {
         lines.append("    ) {")
         if hasContext { lines.append("        self._context = _context") }
         if hasStateData { lines.append("        self._stateData = _stateData") }
-        if hasTimerPhases { lines.append("        self._timerTask = _timerTask") }
         for info in closureInfos { lines.append("        self.\(info.propName) = \(info.propName)") }
         for name in actionNames {
             let p = file.actionProperty(name)

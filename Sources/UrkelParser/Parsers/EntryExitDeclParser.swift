@@ -27,22 +27,16 @@ struct EntryExitDeclParser: Parser {
         // Also handle multiple spaces (the original tests use "  @exit  Running")
         input = input.drop(while: { $0 == " " || $0 == "\t" })
 
-        let rest = String(input).trimmingCharacters(in: .whitespaces)
-        input = input[input.endIndex...]
-
-        let slashParts = rest.components(separatedBy: "/")
-        guard slashParts.count >= 2 else {
+        guard let slash = input.firstIndex(of: "/") else {
             throw UrkelParseError(
                 message: "Expected '/' in @\(isEntry ? "entry" : "exit") hook",
                 line: lineNum
             )
         }
-        let stateName = slashParts[0].trimmingCharacters(in: .whitespaces)
-        let actionStr = slashParts[1...].joined(separator: "/").trimmingCharacters(in: .whitespaces)
-        let actions = actionStr
-            .components(separatedBy: ",")
-            .map { $0.trimmingCharacters(in: .whitespaces) }
-            .filter { !$0.isEmpty }
+        let stateName = input[..<slash].trimmingCharacters(in: .whitespaces)
+        input = input[slash...]
+        let actions = try input.consumeActionList(lineNum: lineNum)
+        try input.expectEndOfStatement(lineNum: lineNum)
 
         return EntryExitDecl(
             hook: isEntry ? .entry : .exit,

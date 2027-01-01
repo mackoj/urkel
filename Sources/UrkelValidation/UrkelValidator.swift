@@ -72,6 +72,15 @@ public struct UrkelValidator: Sendable {
             }
         }
 
+        for t in transitionStmts + file.states.flatMap(\.innerTransitions)
+        where t.arrow == .standard && t.destination == nil {
+            diagnostics.append(Diagnostic(
+                severity: .error,
+                code: .missingDestination,
+                message: "Transition '\(t.event.summary)' has no destination. Write '-> State', or '-*>' to stay"
+            ))
+        }
+
         // 4. Entry/exit hook reference checks
         for hook in file.entryExitHooks {
             let name = hook.state.name
@@ -108,6 +117,27 @@ public struct UrkelValidator: Sendable {
                 switch t.source {
                 case .state(let ref): successors[ref.name, default: []].append(dest.name)
                 case .wildcard: wildcardDestinations.append(dest.name)
+                }
+            }
+            for reaction in file.reactiveStmts {
+                guard let dest = reaction.destination else { continue }
+                if let own = reaction.ownState {
+                    successors[own, default: []].append(dest.name)
+                } else {
+                    wildcardDestinations.append(dest.name)
+                }
+            }
+            // Entering a compound state enters its initial child; being in a child is being in its parent.
+            for case .compound(let compound) in file.states {
+                let first = compound.children.first { $0.kind == .`init` } ?? compound.children.first
+                successors[compound.name, default: []].append(contentsOf: [first?.name].compactMap { $0 })
+                for child in compound.children {
+                    successors[child.name, default: []].append(compound.name)
+                    successors["\(compound.name).\(child.name)", default: []].append(child.name)
+                }
+                for t in compound.innerTransitions {
+                    guard case .state(let ref) = t.source, let dest = t.destination else { continue }
+                    successors[ref.components.last ?? ref.name, default: []].append(dest.name)
                 }
             }
 
@@ -200,6 +230,22 @@ public struct UrkelValidator: Sendable {
                     }
                 }
             }
+        }
+    }
+}
+
+extension StateDecl {
+    fileprivate var innerTransitions: [TransitionStmt] {
+        if case .compound(let compound) = self { compound.innerTransitions } else { [] }
+    }
+}
+
+extension EventOrTimer {
+    fileprivate var summary: String {
+        switch self {
+        case .event(let event): event.name
+        case .timer: "after"
+        case .always: "always"
         }
     }
 }

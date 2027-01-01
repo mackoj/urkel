@@ -40,14 +40,14 @@ func makeTrafficLightFile() -> UrkelFile {
 @Suite("US-5.10 — Timers")
 struct TimerEmitterTests {
 
-    @Test("_timerTask is declared on machine struct when timers present")
+    @Test("_timer is declared on machine struct when timers present")
     func timerTaskDeclaredInStruct() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeTrafficLightFile())
-        #expect(files.stateMachine.contains("_timerTask"))
+        #expect(files.stateMachine.contains("_timer"))
         #expect(files.stateMachine.contains("Task<Void, Never>"))
     }
 
-    @Test("_timerTask needs no unsafe opt-out: a Task is Sendable")
+    @Test("_timer needs no unsafe opt-out: a Task is Sendable")
     func timerTaskIsSafe() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeTrafficLightFile())
         #expect(!files.stateMachine.contains("nonisolated(unsafe)"))
@@ -75,7 +75,7 @@ struct TimerEmitterTests {
     @Test("timer cancel called in timer-fired method")
     func timerFiredMethodCancelsTimer() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeTrafficLightFile())
-        #expect(files.stateMachine.contains("_timerTask?.cancel()"))
+        #expect(files.stateMachine.contains("_timer?.cancel()"))
     }
 
     @Test("statesWithTimers only returns states with timer transitions")
@@ -85,17 +85,17 @@ struct TimerEmitterTests {
         #expect(!timerStates.map(\.name).contains("Green"))
     }
 
-    @Test("machine without timers has no _timerTask")
+    @Test("machine without timers has no _timer")
     func noTimerMachineHasNoTimerTask() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeFolderWatchFile())
-        #expect(!files.stateMachine.contains("_timerTask"))
+        #expect(!files.stateMachine.contains("_timer"))
     }
 
     @Test("timer closure referenced in client")
     func timerClosureInClient() throws {
         let files = try SwiftSyntaxEmitter(dependencyClient: true).emit(file: makeTrafficLightFile())
         // client should reference the timer destination closure
-        #expect(files.client.contains("timerToGreen") || files.client.contains("_timerTask"))
+        #expect(files.client.contains("timerToGreen") || files.client.contains("_timer"))
     }
 
     @Test("all TrafficLight emitted files parse without errors")

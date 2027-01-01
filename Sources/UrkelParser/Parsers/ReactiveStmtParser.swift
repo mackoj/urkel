@@ -87,8 +87,9 @@ struct ReactiveStmtParser: Parser {
         // Optional action clause
         var actionClause: ActionClause? = nil
         if input.first == "/" {
-            actionClause = try ActionClauseParser().parse(&input)
+            actionClause = try ActionClauseParser(lineNum: lineNum).parse(&input)
         }
+        try input.expectEndOfStatement(lineNum: lineNum)
 
         return ReactiveStmt(
             source: ReactiveSource(target: reactiveTarget, state: reactiveState),

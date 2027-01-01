@@ -75,7 +75,6 @@ extension SwiftSyntaxEmitter {
         var params: [Parameter] = []
         var actions: [String] = []
         var fork: ForkClause?
-        var cancelsTimer = true
     }
 
     /// Destination data that neither the event nor the source phase provides. The method takes it as extra parameters,
@@ -116,8 +115,8 @@ extension SwiftSyntaxEmitter {
         where !missing.contains(param.label) && !move.params.contains(where: { $0.label == param.label }) {
             lines.append("\(pad)let \(param.label) = \(origin.dataReceiver)\(param.label)")
         }
-        if move.cancelsTimer, file.timerStateNames.contains(origin.name) {
-            lines.append("\(pad)\(this)_timerTask?.cancel()")
+        if file.timerStateNames.contains(origin.name) {
+            lines.append("\(pad)\(this)_timer?.cancel()")
         }
         for action in exited.flatMap({ file.exitActions[$0] ?? [] }) {
             lines.append("\(pad)await \(this)\(file.actionProperty(action))(\(hasContext ? "\(this)_context" : ""))")
@@ -328,24 +327,19 @@ extension SwiftSyntaxEmitter {
                         /// Starts the \(literal)-second timer of `\(origin.name)`. Call it after entering this phase.
                         ///
                         /// `onFire` runs when the time is up: whoever owns the machine then performs the timed
-                        /// transition. Leaving the phase through an event cancels the timer.
+                        /// transition. Keep the machine this returns: leaving the phase or dropping the machine cancels
+                        /// the timer.
                         public consuming func startTimer(
                             onFire: @escaping @Sendable () async -> Void
                         ) -> \(machineType(origin, in: file)) {
-                            _timerTask?.cancel()
-                            _timerTask = Task {
-                                do { try await Task.sleep(for: .seconds(\(literal))) } catch { return }
-                                await onFire()
-                            }
+                            _timer = \(timerTypeName(for: file))(after: .seconds(\(literal)), onFire: onFire)
                             return self
                         }
                     """)
             }
-            // The timer already fired, and the caller may be running inside its task: cancelling it here would
-            // cancel the transition itself.
             let timed = Move(
                 destination: destination, closure: "_timerTo\(typeName(from: destination))",
-                actions: transition.action?.actions ?? [], fork: transition.fork, cancelsTimer: false)
+                actions: transition.action?.actions ?? [], fork: transition.fork)
             guard let body = move(timed, from: origin, indent: 8, in: file) else { continue }
             let list = parameterList(signature([timed], params: [], from: origin, in: file))
             methods.append("""
@@ -356,6 +350,32 @@ extension SwiftSyntaxEmitter {
                 """)
         }
         return methods
+    }
+
+    func timerTypeName(for file: EmitPlan) -> String { "_\(typeName(from: file.machineName))Timer" }
+
+    /// The object that owns a phase's timer. It is a class because a sub-machine is moved out of its parent, which
+    /// Swift does not allow for a struct with a `deinit`.
+    func timerType(for file: EmitPlan) -> String {
+        """
+        /// Runs `onFire` after a delay, unless it is cancelled or released first.
+        fileprivate final class \(timerTypeName(for: file)): Sendable {
+            private let delay: Task<Void, Never>
+
+            init(after duration: Duration, onFire: @escaping @Sendable () async -> Void) {
+                delay = Task {
+                    do { try await Task.sleep(for: duration) } catch { return }
+                    // In a task of its own: `onFire` often leaves the phase, and that must not cancel the rest of it.
+                    Task { await onFire() }
+                }
+            }
+
+            func cancel() { delay.cancel() }
+
+            deinit { delay.cancel() }
+        }
+
+        """
     }
 
     // MARK: - Combined state: events
@@ -404,16 +424,10 @@ extension SwiftSyntaxEmitter {
             if seen.insert(key).inserted { events.append(event) }
         }
 
-        return events.map { event -> String in
+        let sent = events.map { event -> String in
             var list = event.params
             let arms = erasedSwitch(in: file) { state, child, origin in
-                let candidates: [TransitionStmt]
-                if case .compound(let compound) = state {
-                    candidates = transitions(of: child, in: compound, file: file)
-                } else {
-                    candidates = file.outgoing[child.name] ?? []
-                }
-                let handlers = candidates.filter {
+                let handlers = candidates(state, child, in: file).filter {
                     guard case .event(let other) = $0.event else { return false }
                     return other == event
                 }
@@ -439,7 +453,146 @@ extension SwiftSyntaxEmitter {
                         }
                     }
                 """
-        }.joined(separator: "\n\n")
+        }
+        return (sent + inPlaceEvents(except: events, in: file) + automaticMoves(in: file)).joined(separator: "\n\n")
+    }
+
+    /// The transitions that the methods of a phase are generated from. A final phase has none.
+    private func candidates(_ state: StateDecl, _ child: SimpleStateDecl, in file: EmitPlan) -> [TransitionStmt] {
+        guard child.kind != .final else { return [] }
+        if case .compound(let compound) = state { return transitions(of: child, in: compound, file: file) }
+        return file.outgoing[child.name] ?? []
+    }
+
+    /// Events that no phase answers with a transition, only with `-*> event / action`.
+    private func inPlaceEvents(except sent: [EventDecl], in file: EmitPlan) -> [String] {
+        var events: [EventDecl] = []
+        for transition in file.transitionStmts + file.compoundStates.flatMap(\.innerTransitions)
+        where transition.isInPlaceHandler {
+            guard case .event(let event) = transition.event, !sent.contains(event), !events.contains(event) else { continue }
+            events.append(event)
+        }
+        return events.map { event in
+            let arguments = event.params.map { "\($0.label): \($0.label)" }.joined(separator: ", ")
+            func arms(_ children: [(SimpleStateDecl, Origin)], of state: StateDecl, pad: String) -> String? {
+                let handling = children.filter { child, _ in
+                    // The phase's own method is generated from the first transition with this name.
+                    candidates(state, child, in: file).first { $0.eventName == event.name }.map {
+                        $0.isInPlaceHandler && $0.event == .event(event)
+                    } ?? false
+                }
+                guard !handling.isEmpty else { return nil }
+                let cases = handling.map { child, _ in
+                    "\(pad)case .\(stateCaseName(for: child.name))(let m): await m.\(event.name)(\(arguments))"
+                }
+                return (cases + (handling.count == children.count ? [] : ["\(pad)default: break"])).joined(separator: "\n")
+            }
+            let origins = erasedOrigins(in: file)
+            var cases = origins.compactMap { state, children -> String? in
+                if case .simple = state {
+                    return arms(children, of: state, pad: "        ")
+                }
+                return arms(children, of: state, pad: "            ").map {
+                    """
+                            case .\(stateCaseName(for: state.name))(let inner):
+                                switch inner {
+                    \($0)
+                                }
+                    """
+                }
+            }
+            if cases.count < origins.count { cases.append("        default: break") }
+            return """
+                    /// Sends `\(event.name)`, which never changes the phase. Phases that do not handle it ignore it.
+                    public borrowing func \(event.name)(\(parameterList(event.params))) async {
+                        switch self {
+                \(cases.joined(separator: "\n"))
+                        }
+                    }
+                """
+        }
+    }
+
+    /// `autoTransition()`, `startTimer(onFire:)` and the timed transitions, for whichever phase the machine is in.
+    private func automaticMoves(in file: EmitPlan) -> [String] {
+        let all = file.transitionStmts + file.compoundStates.flatMap(\.innerTransitions)
+        let enumName = stateEnumTypeName(for: file.machineName)
+        var methods: [String] = []
+
+        if all.contains(where: { $0.event == .always }) {
+            var list: [Parameter] = []
+            let arms = erasedSwitch(in: file) { state, child, origin in
+                let always = candidates(state, child, in: file).filter { $0.event == .always }
+                guard !always.isEmpty else { return nil }
+                let group = always.filter { $0.arrow == .standard && $0.destination != nil }
+                let moves = group.compactMap { $0.destination.map { Move(destination: $0.name) } }
+                let params = signature(moves, params: [], from: origin, in: file)
+                for param in params where !list.contains(where: { $0.label == param.label }) { list.append(param) }
+                let call = "try await m.autoTransition(\(params.map { "\($0.label): \($0.label)" }.joined(separator: ", ")))"
+                guard let first = group.first, first.guard == nil, let name = first.destination?.name,
+                    let dest = destination(name, in: file)
+                else { return ["return \(call)"] }
+                return ["return \(dest.wrap(call))"]
+            }
+            methods.append("""
+                    /// Evaluates the `always` transitions of the current phase. A phase without any is returned unchanged.
+                    public consuming func autoTransition(\(parameterList(list))) async throws -> \(enumName) {
+                        switch consume self {
+                \(arms)
+                        }
+                    }
+                """)
+        }
+
+        /// Where the timers of a phase lead, as `timerMethods` names them.
+        func timed(_ state: StateDecl, _ child: SimpleStateDecl, _ origin: Origin) -> [String] {
+            guard file.timerStateNames.contains(origin.name) else { return [] }
+            return candidates(state, child, in: file).compactMap { transition in
+                guard transition.arrow == .standard, case .timer = transition.event else { return nil }
+                return transition.destination?.name
+            }
+        }
+        var destinations: [String] = []
+        for (state, children) in erasedOrigins(in: file) {
+            for (child, origin) in children {
+                for name in timed(state, child, origin) where !destinations.contains(name) { destinations.append(name) }
+            }
+        }
+        guard !destinations.isEmpty else { return methods }
+
+        let starts = erasedSwitch(in: file) { state, child, origin in
+            timed(state, child, origin).isEmpty ? nil : ["return \(origin.wrap("m.startTimer(onFire: onFire)"))"]
+        }
+        methods.append("""
+                /// Starts the timer of the current phase. A phase without one is returned unchanged.
+                public consuming func startTimer(
+                    onFire: @escaping @Sendable () async -> Void
+                ) -> \(enumName) {
+                    switch consume self {
+            \(starts)
+                    }
+                }
+            """)
+        for name in destinations {
+            var list: [Parameter] = []
+            let method = "to\(typeName(from: name))"
+            let arms = erasedSwitch(in: file) { state, child, origin in
+                guard timed(state, child, origin).contains(name), let dest = destination(name, in: file) else { return nil }
+                let params = signature([Move(destination: name)], params: [], from: origin, in: file)
+                for param in params where !list.contains(where: { $0.label == param.label }) { list.append(param) }
+                let arguments = params.map { "\($0.label): \($0.label)" }.joined(separator: ", ")
+                return ["return \(dest.wrap("try await m.\(method)(\(arguments))"))"]
+            }
+            methods.append("""
+                    /// Performs the timed transition to `\(name)`. Phases without it are returned unchanged.
+                    public consuming func \(method)(\(parameterList(list))) async throws -> \(enumName) {
+                        switch consume self {
+                \(arms)
+                        }
+                    }
+                """)
+        }
+        return methods
     }
 
     // MARK: - Combined state: `@on` reactions (US-5.11)
