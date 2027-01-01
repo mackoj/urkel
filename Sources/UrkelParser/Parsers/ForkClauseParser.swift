@@ -22,6 +22,7 @@ struct ForkClauseParser: Parser {
         input = input[refEnd...]
 
         let machineName = ref.components(separatedBy: ".").first ?? ref
+        guard !machineName.isEmpty else { throw ParseFailure.expected("a machine after '=>', such as '=> Scanner.init'") }
 
         var bindings: [ForkBinding] = []
         if input.first == "(" {

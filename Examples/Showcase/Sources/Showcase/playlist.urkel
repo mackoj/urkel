@@ -1,0 +1,17 @@
+## Names that Swift reserves, and an event that two states send with different values.
+machine Playlist @snapshot
+
+@states
+  init Default
+  state(in: Int) Repeat
+  ## Carries data, unlike Swift's own `none`.
+  state(reason: String) None
+
+@transitions
+  Default -> continue(in: Int) [is] -> Repeat / return
+  Repeat  -> continue(in: Int)      -> Repeat
+  Repeat  -> init                   -> Default
+  ## `None` needs a reason: on the combined state, both are `fail(reason:)`.
+  Default -> fail                   -> None
+  Repeat  -> fail(reason: String)   -> None
+  None    -> repeat                 -> Default

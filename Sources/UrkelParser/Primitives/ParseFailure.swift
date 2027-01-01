@@ -6,4 +6,11 @@ import Foundation
 enum ParseFailure: Error {
     case expected(String)
     case message(String)
+
+    var message: String {
+        switch self {
+        case .expected(let what): "Expected \(what)"
+        case .message(let message): message
+        }
+    }
 }

@@ -561,4 +561,22 @@ struct ShowcaseTests {
         let data = request.withSuccess { $0.data }
         #expect(data == Data([1]))
     }
+
+    @Test func namesThatSwiftReservesWork() async throws {
+        let log = Log()
+        var effects = PlaylistEffects()
+        effects.is = { song in song > 1 }
+        effects.return = { song in await log.add("return \(song)") }
+        var state = PlaylistState(PlaylistClient(effects: effects).start())
+        try await state.continue(in: 1)
+        #expect(state.snapshot.state == .default)
+        try await state.continue(in: 2)
+        #expect(state.snapshot.state == .repeat(in: 2))
+        try await state.fail(reason: "silence")
+        #expect(state.snapshot.state == .none(reason: "silence"))
+        try await state.repeat()
+        try await state.fail(reason: "again")
+        #expect(state.snapshot.state == .none(reason: "again"))
+        #expect(await log.items == ["return 2"])
+    }
 }

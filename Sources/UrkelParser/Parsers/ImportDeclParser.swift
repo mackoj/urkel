@@ -12,7 +12,7 @@ struct ImportDeclParser: Parser {
         let rest = String(input).trimmingCharacters(in: .whitespaces)
         input = input[input.endIndex...]
         let parts = rest.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
-        guard let name = parts.first, !name.isEmpty else {
+        guard let name = parts.first, name.split(separator: ".", omittingEmptySubsequences: false).allSatisfy(\.isIdentifier) else {
             throw UrkelParseError(message: "Expected import name", line: lineNum)
         }
         var from: String? = nil

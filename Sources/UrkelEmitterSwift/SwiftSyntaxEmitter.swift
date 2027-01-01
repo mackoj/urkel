@@ -57,7 +57,15 @@ public struct SwiftSyntaxEmitter: Sendable {
         let sm  = withAccessLevel(emitStateMachineSource(for: plan))
         let cl  = withAccessLevel(emitClientSource(for: plan))
         let dep = dependencyClient ? withAccessLevel(emitDependencySource(for: plan)) : nil
-        for source in [sm, cl, dep].compactMap({ $0 }) { try validate(source: source) }
+        do {
+            for source in [sm, cl, dep].compactMap({ $0 }) { try validate(source: source) }
+        } catch {
+            // A type is copied as it is written, so it is the first suspect.
+            if let type = plan.types.first(where: { Parser.parse(source: "let _: \($0)").hasError }) {
+                throw .syntaxError("'\(type)' isn't a Swift type")
+            }
+            throw error
+        }
         return EmittedFiles(stateMachine: sm, client: cl, dependency: dep)
     }
 
@@ -105,7 +113,7 @@ public struct SwiftSyntaxEmitter: Sendable {
         // A sub-machine is generated in the same module; the other imports are Swift modules.
         let skipped = Set(file.subMachineImports.map(\.name) + ["Foundation", "Dependencies"] + (observation ? ["Observation"] : []))
         for name in file.imports.map(\.name) where !skipped.contains(name) {
-            lines.append("\(level)import \(name)")
+            lines.append("\(level)import \(escaped(name))")
         }
         return lines.joined(separator: "\n")
     }
@@ -119,13 +127,13 @@ public struct SwiftSyntaxEmitter: Sendable {
             switch stateDecl {
             case .simple(let state):
                 let doc = docLines(state.docComments.map(\.text) + phaseDoc(for: state.kind), indent: 4)
-                return "\(doc)    public enum \(typeName(from: state.name)) {}"
+                return "\(doc)    public enum \(phaseName(state.name)) {}"
             case .compound(let compound):
                 let childCases = compound.children.map { child -> String in
-                    "\(docLines(child.docComments.map(\.text), indent: 8))        public enum \(typeName(from: child.name)) {}"
+                    "\(docLines(child.docComments.map(\.text), indent: 8))        public enum \(phaseName(child.name)) {}"
                 }.joined(separator: "\n")
                 let doc = docLines(compound.docComments.map(\.text), indent: 4)
-                return "\(doc)    public enum \(typeName(from: compound.name)) {\n\(childCases)\n    }"
+                return "\(doc)    public enum \(phaseName(compound.name)) {\n\(childCases)\n    }"
             }
         }.joined(separator: "\n")
         return """
@@ -163,7 +171,7 @@ public struct SwiftSyntaxEmitter: Sendable {
         var cases: [String] = ["    case none"]
         for state in sdStates {
             let cn     = stateDataCaseName(for: state.name)
-            let fields = state.params.map { "\($0.label): \($0.typeExpr)" }.joined(separator: ", ")
+            let fields = state.params.map { "\(argument($0)): \($0.typeExpr)" }.joined(separator: ", ")
             cases.append("    case \(cn)(\(fields))")
         }
         return """
@@ -306,9 +314,8 @@ public struct SwiftSyntaxEmitter: Sendable {
         let cases = file.states.map { stateDecl -> String in
             switch stateDecl {
             case .simple(let s):
-                let tn = typeName(from: s.name)
                 let c  = stateCaseName(for: s.name)
-                return "    case \(c)(\(machineT)<\(phaseT).\(tn)>)"
+                return "    case \(c)(\(machineT)<\(phaseT).\(phaseName(s.name))>)"
             case .compound(let compound):
                 let innerEnumN = innerStateEnumName(for: compound.name, machineName: file.machineName)
                 let c = stateCaseName(for: compound.name)
@@ -318,7 +325,7 @@ public struct SwiftSyntaxEmitter: Sendable {
 
         let initDecl: String = {
             guard let init_ = file.initState else { return "" }
-            let tn = typeName(from: init_.name)
+            let tn = phaseName(init_.name)
             let c  = stateCaseName(for: init_.name)
             return """
 
@@ -346,7 +353,7 @@ public struct SwiftSyntaxEmitter: Sendable {
             case .simple(let s):
                 let tn = typeName(from: s.name)
                 let c  = stateCaseName(for: s.name)
-                let mt = "\(machineT)<\(phaseT).\(tn)>"
+                let mt = "\(machineT)<\(phaseT).\(phaseName(s.name))>"
                 return """
                     public borrowing func with\(tn)<R>(
                         _ body: (borrowing \(mt)) throws -> R
@@ -392,7 +399,7 @@ public struct SwiftSyntaxEmitter: Sendable {
         let machineTN = typeName(from: file.machineName)
         let context = file.contextType
         let properties = file.effects.map { effect -> String in
-            let inputs = [context].compactMap { $0 } + effect.params.map { "_ \($0.label): \($0.typeExpr)" }
+            let inputs = [context].compactMap { $0 } + effect.params.map { "_ \(argument($0)): \($0.typeExpr)" }
             let ignored = Array(repeating: "_", count: effect.params.count)
             let result: String
             let value: String
@@ -432,7 +439,7 @@ public struct SwiftSyntaxEmitter: Sendable {
         let machines   = file.subMachineImports.map(\.name)
         let retT       = "\(machineTypeName(for: file.machineName))<\(phasePath(for: initState, in: file))>"
 
-        let inputs = initParams.map { "\($0.label): \($0.typeExpr)" }
+        let inputs = initParams.map { "\(argument($0)): \($0.typeExpr)" }
             + machines.map { "make\(typeName(from: $0)): @escaping @Sendable () -> \(stateEnumTypeName(for: $0))" }
 
         // A parameter of `start` may have the name of a property.
@@ -451,7 +458,7 @@ public struct SwiftSyntaxEmitter: Sendable {
         for name in machines.map({ typeName(from: $0) }) { arguments.append("_make\(name): make\(name)") }
 
         let contextT = file.contextType.map { context in
-            "@Sendable (\(initParams.map { "_ \($0.label): \($0.typeExpr)" }.joined(separator: ", "))) -> \(context)"
+            "@Sendable (\(initParams.map { "_ \(argument($0)): \($0.typeExpr)" }.joined(separator: ", "))) -> \(context)"
         }
         let contextProperty = contextT.map { "    /// Makes the context of each new machine.\n    public var context: \($0)\n" } ?? ""
         let contextInput = contextT.map { "context: @escaping \($0), " } ?? ""
@@ -585,7 +592,9 @@ public struct SwiftSyntaxEmitter: Sendable {
 
     /// A nested state has its own name only: no two states share one.
     func stateDataCaseName(for stateName: String) -> String {
-        stateCaseName(for: stateName.split(separator: ".").last.map(String.init) ?? stateName)
+        let name = stateCaseName(for: stateName.split(separator: ".").last.map(String.init) ?? stateName)
+        // `none` is for the states without data.
+        return name == "none" ? "_none" : name
     }
 
     // MARK: - Timer helpers (US-5.10)
@@ -604,7 +613,7 @@ public struct SwiftSyntaxEmitter: Sendable {
 
     // MARK: - Sub-machine helpers (US-5.11)
 
-    func subMachineProperty(_ machine: String) -> String { "_\(stateCaseName(for: machine))" }
+    func subMachineProperty(_ machine: String) -> String { "_\(UrkelAST.stateCaseName(for: machine))" }
 
     func subMachineTypeName(_ machine: String, in file: EmitPlan) -> String {
         "_\(typeName(from: file.machineName))\(typeName(from: machine))"
@@ -634,7 +643,7 @@ public struct SwiftSyntaxEmitter: Sendable {
     }
 
     func phasePath(for stateName: String, in file: EmitPlan) -> String {
-        let parts = stateName.components(separatedBy: ".").map { typeName(from: $0) }
+        let parts = stateName.components(separatedBy: ".").map(phaseName)
         return "\(phaseNamespaceName(for: file.machineName)).\(parts.joined(separator: "."))"
     }
 
@@ -649,9 +658,9 @@ public struct SwiftSyntaxEmitter: Sendable {
             let enumName    = innerStateEnumName(for: compound.name, machineName: file.machineName)
             let compoundTN  = typeName(from: compound.name)
             let cases = compound.children.map { child -> String in
-                let childTN  = typeName(from: child.name)
+                let childTN  = phaseName(child.name)
                 let caseName = stateCaseName(for: child.name)
-                return "    case \(caseName)(\(machineT)<\(phaseT).\(compoundTN).\(childTN)>)"
+                return "    case \(caseName)(\(machineT)<\(phaseT).\(phaseName(compound.name)).\(childTN)>)"
             }.joined(separator: "\n")
             return """
             // MARK: - \(machineTN) \(compoundTN) Inner State

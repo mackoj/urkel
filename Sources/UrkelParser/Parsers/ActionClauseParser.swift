@@ -23,7 +23,7 @@ extension Substring {
         repeat {
             self = dropFirst().drop { $0 == " " || $0 == "\t" }
             let end = identifierEnd()
-            guard end > startIndex else {
+            guard self[..<end].startsIdentifier else {
                 throw UrkelParseError(
                     message: "Expected an action name after '\(actions.isEmpty ? "/" : ",")'", line: lineNum)
             }

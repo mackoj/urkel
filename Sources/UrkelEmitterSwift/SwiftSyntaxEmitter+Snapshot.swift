@@ -19,7 +19,7 @@ extension SwiftSyntaxEmitter {
             + file.historyStates.map { Parameter(label: historyProperty($0), typeExpr: historyTypeName($0, in: file)) }
         let defaults = Dictionary(
             file.historyStates.map { (historyProperty($0), " = \(initialHistory($0))") }, uniquingKeysWith: { first, _ in first })
-        let inputs = fields.map { "\($0.label): \($0.typeExpr)\(defaults[$0.label] ?? "")" }.joined(separator: ", ")
+        let inputs = fields.map { "\(argument($0)): \($0.typeExpr)\(defaults[$0.label] ?? "")" }.joined(separator: ", ")
         return """
             // MARK: - \(machineTN) Snapshot
 
@@ -60,7 +60,7 @@ extension SwiftSyntaxEmitter {
     private func snapshotSwitch(for file: EmitPlan) -> String {
         func arm(_ state: SimpleStateDecl, pad: String) -> String {
             let name = stateCaseName(for: state.name)
-            let data = state.params.map { "\($0.label): _machine.\($0.label)" }.joined(separator: ", ")
+            let data = state.params.map { "\(argument($0)): _machine.\($0.label)" }.joined(separator: ", ")
             let value = ".\(name)\(data.isEmpty ? "" : "(\(data))")"
             let context = (file.contextType == nil ? "" : ", context: _machine._context")
                 + file.historyStates.map(historyProperty).map { ", \($0): _machine._\($0)" }.joined()
@@ -97,8 +97,8 @@ extension SwiftSyntaxEmitter {
         var arguments: [String] = []
         if file.contextType != nil { arguments.append("_context: snapshot.context") }
         if !file.statesWithData.isEmpty {
-            let data = zip(state.params, values).map { "\($0.label): \($1)" }.joined(separator: ", ")
-            arguments.append("_stateData: \(data.isEmpty ? ".none" : ".\(stateCaseName(for: state.name))(\(data))")")
+            let data = zip(state.params, values).map { "\(argument($0)): \($1)" }.joined(separator: ", ")
+            arguments.append("_stateData: \(data.isEmpty ? ".none" : ".\(stateDataCaseName(for: state.name))(\(data))")")
         }
         arguments += file.historyStates.map(historyProperty).map { "_\($0): snapshot.\($0)" }
         arguments.append("_effects: effects")

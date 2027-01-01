@@ -27,6 +27,8 @@ extension SwiftSyntaxEmitter {
             }
         }
         for transition in file.transitionStmts { try checkSupport(of: transition) }
+        try checkNames(in: plan)
+        try checkOverloads(in: plan)
         var timers: [String: [TransitionStmt]] = [:]
         for transition in plan.transitionStmts + plan.compoundStates.flatMap(\.innerTransitions) {
             guard case .timer = transition.event, case .state(let ref) = transition.source else { continue }
@@ -40,6 +42,53 @@ extension SwiftSyntaxEmitter {
             // Each needs a guard, except the last.
             if timed.dropLast().contains(where: { $0.guard == nil || $0.guard == .else }) {
                 throw .unsupported("several 'after(…)' in '\(state)' without a guard to choose. Add guards, or keep one")
+            }
+        }
+    }
+
+    /// Names that Swift can't tell apart.
+    private func checkNames(in plan: EmitPlan) throws(SwiftSyntaxEmitterError) {
+        if plan.isPure {
+            for name in plan.states.flatMap(Self.names) where ["Type", "Protocol"].contains(typeName(from: name)) {
+                throw .unsupported("a state named '\(name)' in a @pure machine: Swift reserves it. Rename it")
+            }
+        }
+        let labels = Set(plan.statesWithData.flatMap(\.params).map(\.label))
+        guard labels.contains(escaped("self")) || plan.sentEvents.contains(where: { $0.params.isEmpty && labels.contains($0.name) })
+        else { return }
+        for (state, children) in erasedOrigins(in: plan) {
+            for (child, origin) in children where !child.params.isEmpty {
+                if child.params.contains(where: { unescaped($0.label) == "self" }) {
+                    throw .unsupported("data named 'self' in '\(origin.name)'. Rename it")
+                }
+                let transitions = candidates(state, child, in: plan)
+                for case .event(let event) in transitions.map(\.event)
+                where event.params.isEmpty && child.params.contains(where: { $0.label == event.name })
+                    && parameters(of: event, transitions, from: origin, in: plan).isEmpty
+                {
+                    throw .unsupported(
+                        "the event '\(unescaped(event.name))' of '\(origin.name)', which has data with the same name. Rename one")
+                }
+            }
+        }
+    }
+
+    /// Two events of one phase that become the same Swift method, once each has the data that its destination needs.
+    private func checkOverloads(in plan: EmitPlan) throws(SwiftSyntaxEmitterError) {
+        let repeated = plan.repeatedEventNames
+        guard !repeated.isEmpty else { return }
+        for (state, children) in erasedOrigins(in: plan) {
+            for (child, origin) in children {
+                let transitions = candidates(state, child, in: plan)
+                var seen: [EventDecl] = []
+                for case .event(let event) in transitions.map(\.event) where repeated.contains(event.name) && !seen.contains(event) {
+                    let signature = parameters(of: event, transitions, from: origin, in: plan)
+                    if seen.contains(where: { $0.name == event.name && parameters(of: $0, transitions, from: origin, in: plan) == signature }) {
+                        throw .unsupported(
+                            "two '\(event.name)' events in '\(origin.name)' that both need (\(parameterList(signature))). Rename one")
+                    }
+                    seen.append(event)
+                }
             }
         }
     }

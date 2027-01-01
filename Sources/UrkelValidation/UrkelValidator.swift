@@ -98,7 +98,13 @@ public struct UrkelValidator: Sendable {
                 }
             }
         }
-        for case .compound(let compound) in file.states { checkReferences(compound.innerTransitions) }
+        for case .compound(let compound) in file.states {
+            checkReferences(compound.innerTransitions)
+            guard compound.children.isEmpty else { continue }
+            diagnostics.append(Diagnostic(
+                severity: .error, code: .missingInitState,
+                message: "'\(compound.name)' has no nested states. Add one, or remove the braces"))
+        }
         for reaction in file.reactiveStmts {
             if let source = reaction.ownState { check(StateRef(source.components(separatedBy: "."))) }
             if let destination = reaction.destination { check(destination, isDestination: true) }

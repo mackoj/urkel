@@ -64,6 +64,7 @@ public struct UrkelParser: Sendable {
     public func printFile(_ file: UrkelFile) -> String {
         var lines: [String] = []
 
+        lines += printDocs(file.docComments, indent: "")
         let context = file.contextType.map { ": \($0)" } ?? ""
         lines.append("machine \(file.machineName)\(context)\(file.modifiers.map { " @\($0.rawValue)" }.joined())")
 
@@ -74,6 +75,7 @@ public struct UrkelParser: Sendable {
                 lines.append("@import \(imp.name)")
             }
         }
+        for parallel in file.parallels { lines += printParallel(parallel) }
 
         lines.append("@states")
         for state in file.states {
@@ -90,8 +92,10 @@ public struct UrkelParser: Sendable {
             for t in file.transitions {
                 switch t {
                 case .transition(let ts):
+                    lines += printDocs(ts.docComments, indent: "  ")
                     lines.append("  \(printTransitionStmt(ts))")
                 case .reactive(let rs):
+                    lines += printDocs(rs.docComments, indent: "  ")
                     lines.append("  \(printReactiveStmt(rs))")
                 }
             }
@@ -100,22 +104,39 @@ public struct UrkelParser: Sendable {
         return lines.joined(separator: "\n")
     }
 
+    private func printDocs(_ docs: [DocComment], indent: String) -> [String] {
+        docs.map { $0.text.isEmpty ? "\(indent)##" : "\(indent)## \($0.text)" }
+    }
+
+    private func printParallel(_ parallel: ParallelDecl) -> [String] {
+        var lines = printDocs(parallel.docComments, indent: "") + ["@parallel \(parallel.name)"]
+        for region in parallel.regions {
+            lines += ["  region \(region.name)", "    @states"]
+            lines += region.states.map { printStateDecl($0, indent: "      ") }
+            guard !region.transitions.isEmpty else { continue }
+            lines.append("    @transitions")
+            for transition in region.transitions {
+                lines += printDocs(transition.docComments, indent: "      ") + ["      \(printTransitionStmt(transition))"]
+            }
+        }
+        return lines
+    }
+
     private func printStateDecl(_ decl: StateDecl, indent: String) -> String {
         switch decl {
         case .simple(let s):
-            let docs = s.docComments.map { "\(indent)## \($0.text)" }.joined(separator: "\n")
-            let stateLine = indent + printSimpleState(s)
-            return docs.isEmpty ? stateLine : docs + "\n" + stateLine
+            return (printDocs(s.docComments, indent: indent) + [indent + printSimpleState(s)]).joined(separator: "\n")
         case .compound(let c):
-            let docs = c.docComments.map { "\(indent)## \($0.text)" }.joined(separator: "\n")
             let hist = c.history == nil ? "" : c.history == .deep ? " @history(deep)" : " @history"
             let params = c.params.isEmpty ? "" : "(\(c.params.map { "\($0.label): \($0.typeExpr)" }.joined(separator: ", ")))"
-            var ls = ["\(indent)state\(params) \(c.name)\(hist) {"]
+            var ls = printDocs(c.docComments, indent: indent)
+            ls.append("\(indent)state\(params) \(c.name)\(hist) {")
             for child in c.children { ls.append(printStateDecl(.simple(child), indent: indent + "  ")) }
-            for t in c.innerTransitions { ls.append("\(indent)  \(printTransitionStmt(t))") }
+            for t in c.innerTransitions {
+                ls += printDocs(t.docComments, indent: indent + "  ") + ["\(indent)  \(printTransitionStmt(t))"]
+            }
             ls.append("\(indent)}")
-            let block = ls.joined(separator: "\n")
-            return docs.isEmpty ? block : docs + "\n" + block
+            return ls.joined(separator: "\n")
         }
     }
 
@@ -146,7 +167,8 @@ public struct UrkelParser: Sendable {
                 eventStr = "\(e.name)(\(ps))"
             }
         case .timer(let tm):
-            eventStr = "after(\(tm.duration.value)\(tm.duration.unit.rawValue))"
+            let params = tm.params.map { ", \($0.label): \($0.typeExpr)" }.joined()
+            eventStr = "after(\(tm.duration.value)\(tm.duration.unit.rawValue)\(params))"
         case .always:
             eventStr = "always"
         }
@@ -159,7 +181,10 @@ public struct UrkelParser: Sendable {
             }
         }
         if let dest = t.destination { parts.append("-> \(dest.name)") }
-        if let f = t.fork { parts.append("=> \(f.machine).init") }
+        if let f = t.fork { 
+            let bindings = f.bindings.map { "\($0.param): \($0.source)" }.joined(separator: ", ")
+            parts.append("=> \(f.machine).init\(bindings.isEmpty ? "" : "(\(bindings))")")
+        }
         if let a = t.action { parts.append("/ \(a.actions.joined(separator: ", "))") }
         return parts.joined(separator: " ")
     }
@@ -199,6 +224,15 @@ private struct FileParser: Parser {
     }
 
     func parse(_ input: inout Substring) throws -> UrkelFile {
+        var lineNum = 0
+        do {
+            return try parse(&input, lineNum: &lineNum)
+        } catch let failure as ParseFailure {
+            throw UrkelParseError(message: failure.message, line: lineNum)
+        }
+    }
+
+    private func parse(_ input: inout Substring, lineNum: inout Int) throws -> UrkelFile {
         var machineName = machineNameFallback ?? "Machine"
         var contextType: String?
         var modifiers: [MachineModifier] = []
@@ -272,8 +306,6 @@ private struct FileParser: Parser {
             currentParallelRegions = []
             currentParallelDocs = []
         }
-
-        var lineNum = 0
 
         while !input.isEmpty {
             lineNum += 1
@@ -404,6 +436,8 @@ private struct FileParser: Parser {
                     modifiers = result.modifiers
                     machineDocComments = pendingDocComments
                     pendingDocComments.removeAll()
+                } else {
+                    throw UrkelParseError(message: "Expected 'machine Name' or a section such as '@states': \(trimmed)", line: lineNum)
                 }
 
             case .states:
@@ -443,9 +477,10 @@ private struct FileParser: Parser {
                 }
 
                 var s = trimmed[...]
-                if let simpleDecl = try SimpleStateDeclParser(lineNum: lineNum).parse(&s) {
-                    states.append(.simple(simpleDecl.documented(docs)))
+                guard let simpleDecl = try SimpleStateDeclParser(lineNum: lineNum).parse(&s) else {
+                    throw UrkelParseError(message: "Expected a state such as 'state Name': \(trimmed)", line: lineNum)
                 }
+                states.append(.simple(simpleDecl.documented(docs)))
 
             case .transitions:
                 let docs = pendingDocComments
@@ -459,9 +494,10 @@ private struct FileParser: Parser {
                 let docs = pendingDocComments
                 pendingDocComments.removeAll()
                 var s = trimmed[...]
-                if let simpleDecl = try SimpleStateDeclParser(lineNum: lineNum).parse(&s) {
-                    currentRegionStates.append(.simple(simpleDecl.documented(docs)))
+                guard let simpleDecl = try SimpleStateDeclParser(lineNum: lineNum).parse(&s) else {
+                    throw UrkelParseError(message: "Expected a state such as 'state Name': \(trimmed)", line: lineNum)
                 }
+                currentRegionStates.append(.simple(simpleDecl.documented(docs)))
 
             case .parallelTransitions:
                 let docs = pendingDocComments
@@ -474,6 +510,7 @@ private struct FileParser: Parser {
         }
 
         if inParallel { finalizeParallel() }
+        if inCompound { finalizeCompound() }
 
         return UrkelFile(
             machineName: machineName,

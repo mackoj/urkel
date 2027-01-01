@@ -21,6 +21,23 @@
 - `@history` on a state without nested states, and `.History` of a state without `@history`, are errors that say why.
 - A comment after the brace of a state with nested ones, `state Open {  # note`, hid all its nested states.
 
+Found by the new fuzzer, `Fuzz/` (see `docs/fuzzing.md`):
+
+- **A line that can't be read is an error.** A typo such as `stat Sending`, `@enrty Idle / log` or `machin Transfer` was skipped,
+  and so was an empty name, type or guard, and what follows a state's name. `after(5 minutes)` fired after one second, and `always->`
+  was an event.
+- A state whose brace wasn't closed at the end of the file disappeared. One with nothing between its braces is an error.
+- Every parse error says where and what. Some said `ParseFailure error 1` on line 0.
+- `format` lost documentation comments, `@parallel`, the arguments of a sub-machine and the values of a timer (#26).
+- Names that Swift reserves, such as the event `continue` or the state `Default`, generated Swift that didn't compile. So did a state
+  named `None` with data.
+- `Idle -> fail -> Failed` and `Busy -> fail(reason: String) -> Failed` generated the same method of the combined state twice. It
+  is now one method for both.
+- A reaction that only names a final state, `@on Scanner::Ready, Gone -> Off`, generated code with a warning.
+- Names that Swift can't tell apart are an error that says so: an event without values and the data of its state, two events of a
+  state that need the same values, data named `self`, and a state named `Type` in a `@pure` machine.
+- A type that isn't Swift is named in the error.
+
 ## 0.6.0
 
 ### Breaking

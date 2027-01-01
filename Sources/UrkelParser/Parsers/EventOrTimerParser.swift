@@ -12,13 +12,9 @@ struct EventOrTimerParser: Parser {
 
     func parse(_ input: inout Substring) throws -> EventOrTimer {
         // "always" keyword
-        if input.hasPrefix("always") {
-            let idx6 = input.index(input.startIndex, offsetBy: min(6, input.count))
-            let nextChar: Character = idx6 < input.endIndex ? input[idx6] : " "
-            if nextChar.isWhitespace || idx6 == input.endIndex || nextChar == "[" || nextChar == "/" {
-                input.removeFirst(6)
-                return .always
-            }
+        if input.hasPrefix("always"), input[..<input.identifierEnd()] == "always" {
+            input.removeFirst(6)
+            return .always
         }
 
         // "after(..." timer
@@ -77,13 +73,15 @@ struct EventOrTimerParser: Parser {
         } ?? content
 
         var durationInput = durationStr[...]
-        let duration = (try? DurationParser().parse(&durationInput)) ?? Duration(value: 1, unit: .s)
+        guard let duration = try? DurationParser().parse(&durationInput), durationInput.isEmpty else {
+            throw UrkelParseError(message: "Expected a duration such as '30s', '500ms' or '1.5min', not '\(durationStr)'", line: lineNum)
+        }
 
         var timerParams: [Parameter] = []
         if let ci = commaIdx {
             let paramStr = "(" + String(content[content.index(after: ci)...]).trimmingCharacters(in: .whitespaces) + ")"
             var ps = paramStr[...]
-            timerParams = (try? ParameterListParser().parse(&ps)) ?? []
+            timerParams = try ParameterListParser().parse(&ps)
         }
         return .timer(TimerDecl(duration: duration, params: timerParams))
     }
@@ -91,7 +89,7 @@ struct EventOrTimerParser: Parser {
     private func parseEvent(_ input: inout Substring) throws -> EventOrTimer {
         let nameEnd = input.identifierEnd()
         let name = String(input[..<nameEnd])
-        guard !name.isEmpty else {
+        guard name.startsIdentifier else {
             throw UrkelParseError(message: "Expected event name", line: lineNum)
         }
         input = input[nameEnd...]

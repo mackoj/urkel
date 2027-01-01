@@ -29,6 +29,11 @@ struct MachineDeclParser: Parser {
         }
         let rest = parts[0].trimmingCharacters(in: .whitespaces)
         input = input[input.endIndex...]  // consume all
+        let written = rest.prefix { $0 != ":" }.trimmingCharacters(in: .whitespaces)
+        // `my-machine` becomes `MyMachine`.
+        guard written.isEmpty || written.replacingOccurrences(of: "-", with: "_").isIdentifier else {
+            throw UrkelParseError(message: "Expected the machine's name, not '\(written)'", line: lineNum)
+        }
 
         if rest.isEmpty {
             return (fallback ?? "Machine", nil, modifiers)

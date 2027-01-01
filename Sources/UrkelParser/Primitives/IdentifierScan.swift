@@ -29,6 +29,20 @@ extension Substring {
     }
 }
 
+extension StringProtocol {
+    /// Whether it starts as an identifier does, with a letter or `_`. Enough for what `identifierEnd` has delimited.
+    var startsIdentifier: Bool {
+        guard let byte = utf8.first else { return false }
+        guard byte >= 0x80 else {
+            return (UInt8(ascii: "a")...UInt8(ascii: "z")).contains(byte | 0x20) || byte == UInt8(ascii: "_")
+        }
+        return first?.isLetter == true
+    }
+
+    /// Whether it is a whole identifier: a letter or `_`, then letters, digits and `_`.
+    var isIdentifier: Bool { startsIdentifier && Substring(self).identifierEnd() == endIndex }
+}
+
 extension String {
     /// The parts of a dotted state reference, as `components(separatedBy: ".")` returns them (empty parts kept)
     /// without bridging to Foundation.

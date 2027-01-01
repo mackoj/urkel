@@ -17,12 +17,10 @@ struct GuardClauseParser: Parser {
         let content = String(input[after..<endIdx]).trimmingCharacters(in: .whitespaces)
         input = input[input.index(after: endIdx)...]
 
-        if content == "else" {
-            return .else
-        } else if content.hasPrefix("!") {
-            return .negated(String(content.dropFirst()))
-        } else {
-            return .named(content)
-        }
+        if content == "else" { return .else }
+        let isNegated = content.hasPrefix("!")
+        let name = String(content.dropFirst(isNegated ? 1 : 0))
+        guard name.isIdentifier else { throw ParseFailure.expected("a guard's name or 'else' in '[\(content)]'") }
+        return isNegated ? .negated(name) : .named(name)
     }
 }

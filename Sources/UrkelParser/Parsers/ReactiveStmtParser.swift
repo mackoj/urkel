@@ -29,8 +29,11 @@ struct ReactiveStmtParser: Parser {
         input = input[colonColonRange.upperBound...]
 
         let reactiveTarget: ReactiveTarget
-        if targetStr.contains(".") {
-            let parts = targetStr.components(separatedBy: ".")
+        let parts = targetStr.components(separatedBy: ".")
+        guard parts.count <= 2, parts.allSatisfy(\.isIdentifier) else {
+            throw UrkelParseError(message: "Expected 'Machine' or 'Parallel.Region' before '::', not '\(targetStr)'", line: lineNum)
+        }
+        if parts.count == 2 {
             reactiveTarget = .region(parallel: parts[0], region: parts[1])
         } else {
             reactiveTarget = .machine(targetStr)
@@ -44,6 +47,9 @@ struct ReactiveStmtParser: Parser {
         input = input[stateEnd...]
         try? OptionalWS().parse(&input)
 
+        guard stateStr == "*" || stateStr.isIdentifier else {
+            throw UrkelParseError(message: "Expected a state, 'init', 'final' or '*' after '::'", line: lineNum)
+        }
         let reactiveState: ReactiveState
         switch stateStr {
         case "init":  reactiveState = .`init`
@@ -59,6 +65,9 @@ struct ReactiveStmtParser: Parser {
             try? OptionalWS().parse(&input)
             let j = input.firstIndex(where: { !$0.isLetter && !$0.isNumber && $0 != "_" && $0 != "." }) ?? input.endIndex
             ownState = String(input[..<j])
+            guard ownState?.isEmpty == false else {
+                throw UrkelParseError(message: "Expected a state after ','", line: lineNum)
+            }
             input = input[j...]
             try? OptionalWS().parse(&input)
         }
@@ -90,6 +99,9 @@ struct ReactiveStmtParser: Parser {
             actionClause = try ActionClauseParser(lineNum: lineNum).parse(&input)
         }
         try input.expectEndOfStatement(lineNum: lineNum)
+        guard destination != nil || actionClause != nil else {
+            throw UrkelParseError(message: "Expected a state or an action ('/ name') after the arrow", line: lineNum)
+        }
 
         return ReactiveStmt(
             source: ReactiveSource(target: reactiveTarget, state: reactiveState),

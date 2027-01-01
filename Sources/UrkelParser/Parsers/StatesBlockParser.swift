@@ -51,15 +51,12 @@ struct SimpleStateDeclParser: Parser {
             rest = String(s).trimmingCharacters(in: .whitespaces)
         }
 
-        let parts = rest.components(separatedBy: .whitespaces).filter { !$0.isEmpty }
-        guard let name = parts.first, !name.isEmpty else {
+        let nameEnd = rest[...].identifierEnd()
+        let name = String(rest[..<nameEnd])
+        guard name.startsIdentifier else {
             throw UrkelParseError(message: "Expected state name after '\(keyword)'", line: lineNum)
         }
-
-        var history: HistoryModifier? = nil
-        if rest.contains("@history") {
-            history = rest.contains("(deep)") ? .deep : .shallow
-        }
+        let history = try parseHistory(rest[nameEnd...])
 
         return SimpleStateDecl(kind: kind, params: params, name: name, history: history)
     }
@@ -80,7 +77,7 @@ struct SimpleStateDeclParser: Parser {
             !c.isLetter && !c.isNumber && c != "_"
         }) ?? rest.endIndex
         let name = String(rest[..<nameEnd])
-        guard !name.isEmpty else {
+        guard name.startsIdentifier else {
             throw UrkelParseError(message: "Expected state name after 'state'", line: lineNum)
         }
         rest = String(rest[nameEnd...]).trimmingCharacters(in: .whitespaces)
@@ -92,11 +89,19 @@ struct SimpleStateDeclParser: Parser {
             rest = String(s).trimmingCharacters(in: .whitespaces)
         }
 
-        var history: HistoryModifier? = nil
-        if rest.hasPrefix("@history") {
-            history = rest.contains("(deep)") ? .deep : .shallow
-        }
+        return SimpleStateDecl(kind: .state, params: params, name: name, history: try parseHistory(rest[...]))
+    }
 
-        return SimpleStateDecl(kind: .state, params: params, name: name, history: history)
+    /// What may follow the name: `@history` or `@history(deep)`, and nothing else.
+    private func parseHistory(_ rest: Substring) throws(UrkelParseError) -> HistoryModifier? {
+        var rest = rest.drop { $0 == " " || $0 == "\t" }
+        var history: HistoryModifier?
+        for (text, modifier) in [("@history(deep)", HistoryModifier.deep), ("@history", .shallow)] where rest.hasPrefix(text) {
+            history = modifier
+            rest = rest.dropFirst(text.count)
+            break
+        }
+        try rest.expectEndOfStatement(lineNum: lineNum)
+        return history
     }
 }

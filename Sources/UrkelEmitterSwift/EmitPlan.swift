@@ -45,6 +45,12 @@ extension SwiftSyntaxEmitter {
         private let guards: [String: Effect]
         /// Every phase with data. A nested one has its full name, `Active.Playing`, and its parent's data before its own.
         let statesWithData: [SimpleStateDecl]
+        /// Every type that the file names.
+        let types: [String]
+        /// Every event, once per set of values, in source order.
+        let sentEvents: [EventDecl]
+        /// The names that several of them have.
+        let repeatedEventNames: Set<String>
         /// Whether the machine's file, and the client's, name a Foundation type or are told to import it.
         let machineNeedsFoundation: Bool
         let clientNeedsFoundation: Bool
@@ -63,7 +69,8 @@ extension SwiftSyntaxEmitter {
         /// The effect names of the events that exist with several payloads.
         private let overloadedEvents: [EventKey: String]
 
-        init(_ file: UrkelFile) {
+        init(_ source: UrkelFile) {
+            let file = source.namedForSwift()
             machineName = file.machineName
             contextType = file.contextType
             isPure = file.isPure
@@ -90,6 +97,13 @@ extension SwiftSyntaxEmitter {
             simpleStatesByName = Dictionary(simpleStates.map { ($0.name, $0) }, uniquingKeysWith: { first, _ in first })
 
             let allTransitions = transitionStmts + compoundStates.flatMap(\.innerTransitions)
+            var sentEvents: [String: [EventDecl]] = [:]
+            self.sentEvents = allTransitions.compactMap { transition in
+                guard case .event(let event) = transition.event, sentEvents[event.name]?.contains(event) != true else { return nil }
+                sentEvents[event.name, default: []].append(event)
+                return event
+            }
+            repeatedEventNames = Set(sentEvents.filter { $0.value.count > 1 }.keys)
             let destinations = allTransitions.compactMap(\.destination) + file.reactiveStmts.compactMap(\.destination)
             let restored = Set(destinations.filter { $0.components.last == "History" }.map(\.name))
             historyStates = restored.isEmpty ? [] : compoundStates.filter { compound in
@@ -139,7 +153,7 @@ extension SwiftSyntaxEmitter {
             /// An event, an action and a guard may share a name in the source.
             func unique(_ name: String, suffix: String) -> String {
                 let name = variableName(from: typeName(from: name))
-                return names.insert(name).inserted ? name : "\(name)\(suffix)"
+                return names.insert(escaped(name)).inserted ? escaped(name) : "\(name)\(suffix)"
             }
             let (actionNames, actionParams) = Self.actions(in: file, transitions: allTransitions)
             var actions: [String: Effect] = [:]
@@ -165,6 +179,7 @@ extension SwiftSyntaxEmitter {
             let payloads = allTransitions.flatMap { t -> [Parameter] in
                 if case .event(let event) = t.event { event.params } else { [] }
             }
+            types = (payloads + statesWithData.flatMap(\.params) + (file.initState?.params ?? [])).map(\.typeExpr) + context
             machineNeedsFoundation = importsFoundation
                 || Self.nameFoundation((payloads + statesWithData.flatMap(\.params)).map(\.typeExpr) + context)
             clientNeedsFoundation = importsFoundation
@@ -263,7 +278,7 @@ extension SwiftSyntaxEmitter {
             guard case .state(let ref) = t.source,
                 guardedEvents.contains(SourceEvent(source: ref.name, event: event.name))
             else { return name }
-            return "\(name)To\(destination)"
+            return "\(unescaped(name))To\(destination)"
         }
 
         /// `fail` and `fail(reason: String)` need two effects: `fail` and `failReason`. The types are added when the
@@ -279,7 +294,7 @@ extension SwiftSyntaxEmitter {
                 for event in events {
                     let labels = event.params.map(\.label)
                     let isAmbiguous = events.contains { $0 != event && $0.params.map(\.label) == labels }
-                    names[EventKey(event)] = event.params.reduce(into: event.name) { name, param in
+                    names[EventKey(event)] = event.params.reduce(into: event.params.isEmpty ? event.name : unescaped(event.name)) { name, param in
                         name += typeName(from: param.label)
                         if isAmbiguous { name += typeName(from: param.typeExpr) }
                     }

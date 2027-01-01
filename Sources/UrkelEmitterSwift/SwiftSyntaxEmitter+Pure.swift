@@ -33,7 +33,7 @@ extension SwiftSyntaxEmitter {
             let properties = state.params.map { "\(pad)    public let \($0.label): \($0.typeExpr)\n" }.joined()
             let assignments = state.params.map { "self.\($0.label) = \($0.label)" }.joined(separator: "; ")
             return """
-                \(docLines(state.docComments.map(\.text) + phaseDoc(for: state.kind), indent: indent))\(pad)public struct \(typeName(from: state.name)): \(valueConformances(in: file)) {
+                \(docLines(state.docComments.map(\.text) + phaseDoc(for: state.kind), indent: indent))\(pad)public struct \(phaseName(state.name)): \(valueConformances(in: file)) {
                 \(properties)\(pad)    fileprivate init(\(parameterList(state.params))) {\(assignments.isEmpty ? "" : " \(assignments) ")}
                 \(pad)}
                 """
@@ -44,7 +44,7 @@ extension SwiftSyntaxEmitter {
                 return phase(state, indent: 4)
             case .compound(let compound):
                 return """
-                    \(docLines(compound.docComments.map(\.text), indent: 4))    public enum \(typeName(from: compound.name)) {
+                    \(docLines(compound.docComments.map(\.text), indent: 4))    public enum \(phaseName(compound.name)) {
                     \(compound.children.map { phase($0, indent: 8) }.joined(separator: "\n"))
                         }
                     """
@@ -129,7 +129,7 @@ extension SwiftSyntaxEmitter {
         guard let name = transition.destination?.name, let next = destination(name, in: file) else { return nil }
         let params = pureParameters(of: event, to: name, from: origin, in: file)
         let data = next.params.map { param in
-            "\(param.label): \(params.contains { $0.label == param.label } ? "" : "_data.")\(param.label)"
+            "\(argument(param)): \(params.contains { $0.label == param.label } ? "" : "_data.")\(param.label)"
         }
         let doc = transition.docComments.isEmpty
             ? ["Transitions from `\(origin.name)` to `\(name)`."] : transition.docComments.map(\.text)
@@ -187,7 +187,7 @@ extension SwiftSyntaxEmitter {
                     public init(_ machine: consuming \(machineType(origin, in: file))) { self = \(origin.wrap("machine._data")) }
                 """)
         }
-        members += sentEvents(in: file).map { pureEvent($0, in: file) }
+        members += combinedEvents(in: file).map { pureEvent($0, in: file) }
         return """
             // MARK: - \(machineTN) Combined State
 
@@ -202,20 +202,21 @@ extension SwiftSyntaxEmitter {
             """
     }
 
-    private func pureEvent(_ event: EventDecl, in file: EmitPlan) -> String {
-        var list = event.params
+    private func pureEvent(_ events: [EventDecl], in file: EmitPlan) -> String {
+        var list = events[0].params
+        let eventName = events[0].name
         let machineT = machineTypeName(for: file.machineName)
-        let arms = erasedSwitch(binding: "_data", fallback: "throw _refusal(of: .\(event.name))", in: file) { state, child, origin in
-            let transition = candidates(state, child, in: file).first { $0.event == .event(event) }
-            guard let name = transition?.destination?.name, let next = destination(name, in: file) else { return nil }
+        let arms = erasedSwitch(binding: "_data", fallback: "throw _refusal(of: .\(eventName))", in: file) { state, child, origin in
+            let transition = candidates(state, child, in: file).first { transition in events.contains { transition.event == .event($0) } }
+            guard case .event(let event)? = transition?.event, let name = transition?.destination?.name, let next = destination(name, in: file) else { return nil }
             let params = pureParameters(of: event, to: name, from: origin, in: file)
             for param in params where !list.contains(where: { $0.label == param.label }) { list.append(param) }
             return ["self = \(next.wrap("\(machineT)(_data: _data).\(event.name)(\(forwarded(params)))._data"))"]
         }
         let refusal = refusalTypeName(for: file.machineName)
         return """
-                /// Sends `\(event.name)`. Throws `\(refusal)` in a phase that doesn't handle it.
-                public mutating func \(event.name)(\(parameterList(list))) throws(\(refusal)) {
+                /// Sends `\(eventName)`. Throws `\(refusal)` in a phase that doesn't handle it.
+                public mutating func \(eventName)(\(parameterList(list))) throws(\(refusal)) {
             \(arms)
                 }
             """

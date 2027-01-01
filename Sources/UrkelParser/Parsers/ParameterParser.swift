@@ -31,6 +31,10 @@ struct ParameterParser: Parser {
         let label    = String(input[..<ci]).trimmingCharacters(in: .whitespaces)
         // Take everything after ":" — ParameterListParser already gave us only this segment
         let typeExpr = String(input[input.index(after: ci)...]).trimmingCharacters(in: .whitespaces)
+        guard label.isIdentifier else {
+            throw ParseFailure.message("Expected a name before ':' in '\(input)'")
+        }
+        guard !typeExpr.isEmpty else { throw ParseFailure.message("Expected a type after '\(label):'") }
         input = input[input.endIndex...]   // consume full segment
         return Parameter(label: label, typeExpr: typeExpr)
     }

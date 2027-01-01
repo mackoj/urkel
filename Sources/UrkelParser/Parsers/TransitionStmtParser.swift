@@ -71,10 +71,11 @@ struct TransitionStmtParser: Parser {
             try? OptionalWS().parse(&input)
             let destEnd = input.identifierEnd(allowing: ".")
             let destName = String(input[..<destEnd])
-            if !destName.isEmpty {
-                destination = StateRef(destName.dottedComponents)
-                input = input[destEnd...]
+            guard !destName.isEmpty else {
+                throw UrkelParseError(message: "Expected a state after '->'", line: lineNum)
             }
+            destination = StateRef(destName.dottedComponents)
+            input = input[destEnd...]
             try? OptionalWS().parse(&input)
             if input.hasPrefix("=>") {
                 forkClause = try ForkClauseParser().parse(&input)
