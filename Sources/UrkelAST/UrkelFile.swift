@@ -45,6 +45,8 @@ public struct UrkelFile: Equatable, Sendable, Codable {
     public let machineName: String
     /// The optional context type from `machine Foo: FooContext`.
     public let contextType: String?
+    /// Whether the machine is `@pure`: it only moves between states, without context, effects or timers.
+    public let isPure: Bool
     /// Doc comments attached to the machine declaration.
     public let docComments: [DocComment]
     /// `@import` declarations.
@@ -63,6 +65,7 @@ public struct UrkelFile: Equatable, Sendable, Codable {
     public init(
         machineName: String,
         contextType: String? = nil,
+        isPure: Bool = false,
         docComments: [DocComment] = [],
         imports: [ImportDecl] = [],
         parallels: [ParallelDecl] = [],
@@ -73,6 +76,7 @@ public struct UrkelFile: Equatable, Sendable, Codable {
     ) {
         self.machineName    = machineName
         self.contextType    = contextType
+        self.isPure         = isPure
         self.docComments    = docComments
         self.imports        = imports
         self.parallels      = parallels

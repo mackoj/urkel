@@ -229,4 +229,52 @@ struct ShowcaseTests {
         try await Task.sleep(for: .milliseconds(1_300))
         #expect(await !log.items.contains("fired"))
     }
+
+    // MARK: - @pure
+
+    /// A pure machine is a value: it goes in a dictionary, and a copy lives its own life.
+    @Test func aPureMachineIsStoredCopiedAndCompared() throws {
+        let now = ContinuousClock.now
+        var subscriptions: [Int: SubscriptionState] = [1: SubscriptionState(), 2: SubscriptionState()]
+        try subscriptions[1]?.reported(since: now, due: nil)
+        let copy = subscriptions[1]
+        try subscriptions[1]?.report()
+
+        #expect(subscriptions[2] == SubscriptionState())
+        #expect(copy != subscriptions[1])
+        guard case .waiting(let waiting) = copy else {
+            Issue.record("Expected to be waiting: \(String(describing: copy))")
+            return
+        }
+        #expect(waiting.since == now)
+    }
+
+    @Test func aPureMachineRefusesAnEventAndStaysWhereItWas() throws {
+        var subscription = SubscriptionState()
+        #expect(throws: SubscriptionRefusal(event: .report, state: .starting)) { try subscription.report() }
+        #expect(subscription == SubscriptionState())
+    }
+
+    /// `plan` carries `due` only, so `since` comes from the phase.
+    @Test func aPureTypedMachineKeepsItsData() {
+        let now = ContinuousClock.now
+        let waiting = SubscriptionMachine().reported(since: now, due: nil).plan(due: now.advanced(by: .seconds(1)))
+        #expect(waiting.since == now)
+        #expect(waiting.due == now.advanced(by: .seconds(1)))
+        var state = SubscriptionState(waiting)
+        #expect(throws: Never.self) { try state.cancel() }
+    }
+
+    @Test func aPureMachineHasNestedStates() throws {
+        var call = CallState(number: "112")
+        try call.answer()
+        guard case .active(.talking) = call else {
+            Issue.record("Expected to be talking: \(call)")
+            return
+        }
+        try call.hold()
+        #expect(throws: CallRefusal(event: .hold, state: .onHold)) { try call.hold() }
+        try call.hangUp(reason: "done")
+        #expect(call == CallState(CallMachine(number: "1").answer().hangUp(reason: "done")))
+    }
 }

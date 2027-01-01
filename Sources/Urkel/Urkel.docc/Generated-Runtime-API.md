@@ -83,6 +83,20 @@ compound state doesn't run the compound state's hooks.
 A move-only machine has one owner, so the timer can't hold it: `onFire` tells the owner that the time is up, and the
 owner calls `toGreen()`. Leaving `Red` any other way cancels the timer.
 
+## Pure machines
+
+`machine Subscription @pure` has no effects, so it has no client and nothing in it is `async`:
+
+- `SubscriptionPhase` has one struct per state, with its data. Only the machine creates them, so a phase is always the
+  result of its events.
+- `SubscriptionMachine<Phase>` is move-only, and its transitions return the next machine at once. `SubscriptionMachine()`
+  starts one.
+- `SubscriptionState` is a copyable, `Equatable` enum. Each event changes it in place, or throws `SubscriptionRefusal`.
+  `SubscriptionState()` starts one, and `SubscriptionState(machine)` holds a typed machine.
+
+The data of its states must be `Equatable`. `SubscriptionClient.swift` is still written, with a comment only, because the
+build plugin declares its files before it reads the machine.
+
 ## swift-dependencies
 
 With `"dependencyClient": true`, Urkel also writes `CheckoutClient+Dependency.swift`: a `DependencyKey` conformance and

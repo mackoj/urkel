@@ -30,6 +30,8 @@ summarised at the bottom of this file.
 | `Planned/ble-heart-rate.urkel` | HeartRate | Composition + output events, compound `@on` condition |
 | `Planned/elevator.urkel` | Elevator | Compound state, `@history`, `after()` auto-close |
 | `checkout.urkel` | Checkout | The README's example: context threading |
+| `subscription.urkel` | Subscription | `@pure`, state data, `*` |
+| `call.urkel` | Call | `@pure` with a compound state |
 | `Planned/checkout.urkel` | Checkout | Sequential wizard, guards, `final` with output, progress output |
 | `vending-machine.urkel` | VendingMachine | Complementary guards on same event, coin accumulation |
 | `print-job.urkel` | PrintJob | `@parallel`, `region`, `@on P::done`, `@on P.Region::State` |
@@ -44,6 +46,7 @@ summarised at the bottom of this file.
 
 | Feature | Example(s) |
 |---------|-----------|
+| `machine X @pure` | `subscription`, `call` |
 | `init(params) State` | `folder-watch`, `price-ticker`, `ble-peripheral` |
 | `state Name(params)` (state-carried data) | `data-fetch` GAP |
 | `final Name(params)` | `data-fetch`, `checkout`, `vending-machine` |

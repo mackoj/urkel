@@ -4,7 +4,9 @@ This article describes the `.urkel` format in practical terms.
 
 ## Core sections
 
-- `machine` declares the machine name and optional context type (`machine Name<Context>`).
+- `machine` declares the machine name and optional context type (`machine Name: Context`).
+- `@pure` after the machine name declares a machine without effects: it only moves between states, and everything that
+  would need an effect is an error. See <doc:Generated-Runtime-API>.
 - `@compose` optionally declares composed machines that may be forked in transitions.
 - `@factory` names the initializer/factory method for the generated client.
 - `@states` defines the typestate markers.
@@ -75,8 +77,8 @@ UrkelFile        ::= { TriviaLine }
                      TransitionsBlock
                      { TriviaLine }
 
-MachineDecl      ::= { Whitespace } "machine" Whitespace Identifier [ ContextDecl ] Newline
-ContextDecl      ::= "<" { Whitespace } Identifier { Whitespace } ">"
+MachineDecl      ::= { Whitespace } "machine" Whitespace Identifier [ ContextDecl ] [ { Whitespace } "@pure" ] Newline
+ContextDecl      ::= { Whitespace } ":" { Whitespace } Identifier
 ComposeDecl      ::= { Whitespace } "@compose" Whitespace Identifier Newline
 FactoryDecl      ::= { Whitespace } "@factory" Whitespace Identifier "(" [ ParameterList ] ")" Newline
 

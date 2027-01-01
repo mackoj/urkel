@@ -1,0 +1,18 @@
+## A phone call, as a `@pure` machine with nested states.
+machine Call @pure
+
+@states
+  init(number: String) Ringing
+  state Active {
+    init  Talking
+    state OnHold
+
+    Talking -> hold   -> OnHold
+    OnHold  -> resume -> Talking
+  }
+  final(reason: String) Ended
+
+@transitions
+  Ringing -> answer                 -> Active
+  Ringing -> decline(reason: String) -> Ended
+  Active  -> hangUp(reason: String)  -> Ended

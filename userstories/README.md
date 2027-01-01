@@ -44,6 +44,7 @@ Epic 1 covers the complete DSL specification from the ground up: starting from t
 | [US-1.18](us-1-18-wildcard-source.md) | Wildcard Source | `*` scope sugar for caller-driven transitions |
 | [US-1.19](us-1-19-state-carried-data.md) | State-Carried Data | `state Name(params)` — typed data on any state kind |
 | [US-1.20](us-1-20-invariants.md) | Machine Invariants | `@invariants` block — structural graph properties |
+| [US-1.21](us-1-21-pure-machines.md) | Pure Machines | `machine Name @pure` — no effects, a value to store and copy |
 
 ---
 

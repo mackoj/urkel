@@ -21,6 +21,7 @@ extension SwiftSyntaxEmitter {
 
         let machineName: String
         let contextType: String?
+        let isPure: Bool
         let docComments: [DocComment]
         let states: [StateDecl]
         let imports: [ImportDecl]
@@ -58,6 +59,7 @@ extension SwiftSyntaxEmitter {
         init(_ file: UrkelFile) {
             machineName = file.machineName
             contextType = file.contextType
+            isPure = file.isPure
             docComments = file.docComments
             states = file.states
             imports = file.imports

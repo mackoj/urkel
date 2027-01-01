@@ -84,6 +84,8 @@ public struct UrkelValidator: Sendable {
         checkDestinations(transitionStmts)
         for case .compound(let compound) in file.states { checkDestinations(compound.innerTransitions) }
 
+        if file.isPure { checkPurity(of: file, diagnostics: &diagnostics) }
+
         // 4. Entry/exit hook reference checks
         for hook in file.entryExitHooks {
             let name = hook.state.name
@@ -184,6 +186,63 @@ public struct UrkelValidator: Sendable {
     }
 
     // MARK: - Private helpers
+
+    /// A `@pure` machine only moves between states. What it would otherwise ignore is an error.
+    private static func checkPurity(of file: UrkelFile, diagnostics: inout [Diagnostic]) {
+        func report(_ message: String) {
+            diagnostics.append(Diagnostic(severity: .error, code: .impureMachine, message: message))
+        }
+        func reject(_ feature: String) {
+            report("A @pure machine can't have \(feature). Remove it, or remove '@pure'")
+        }
+
+        if let context = file.contextType {
+            report("A @pure machine has no context. Keep the data of '\(context)' in the states, or remove '@pure'")
+        }
+        for hook in file.entryExitHooks { reject("a hook: '@\(hook.hook.rawValue) \(hook.state.name)'") }
+        for reaction in file.reactiveStmts {
+            let target = switch reaction.source.target {
+            case .machine(let name): name
+            case .region(let parallel, let region): "\(parallel).\(region)"
+            }
+            reject("a reaction: '@on \(target)'")
+        }
+
+        var params = Dictionary(file.simpleStates.map { ($0.name, $0.params) }, uniquingKeysWith: { first, _ in first })
+        var transitions = file.transitionStmts
+        for case .compound(let compound) in file.states {
+            transitions += compound.innerTransitions
+            params[compound.name] = []
+            for child in compound.children {
+                params[child.name] = child.params
+                params["\(compound.name).\(child.name)"] = child.params
+            }
+        }
+        for transition in transitions {
+            let source = switch transition.source {
+            case .state(let ref): ref.name
+            case .wildcard: "*"
+            }
+            let name = "'\(source) \(transition.arrow == .internal ? "-*>" : "->") \(transition.event.summary)'"
+            if transition.arrow == .internal {
+                reject("an in-place transition: \(name)")
+                continue
+            }
+            if transition.guard != nil { reject("a guard: \(name)") }
+            if transition.action != nil { reject("an action: \(name)") }
+            if transition.fork != nil { reject("a sub-machine: \(name)") }
+            switch transition.event {
+            case .timer: reject("a timer: \(name)")
+            case .always: reject("'always': \(name)")
+            case .event(let event):
+                guard let destination = transition.destination?.name, let kept = params[destination] else { continue }
+                for param in event.params where !kept.contains(where: { $0.label == param.label && $0.typeExpr == param.typeExpr }) {
+                    report(
+                        "\(name) loses '\(param.label)'. Add '\(param.label): \(param.typeExpr)' to '\(destination)', or remove it from the event")
+                }
+            }
+        }
+    }
 
     private static func collectStateNames(
         from states: [StateDecl],

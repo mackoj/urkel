@@ -135,7 +135,7 @@ public struct SwiftSyntaxEmitter: Sendable {
         """
     }
 
-    private func phaseDoc(for kind: StateKind) -> [String] {
+    func phaseDoc(for kind: StateKind) -> [String] {
         switch kind {
         case .`init`:  return ["The initial phase."]
         case .final:   return ["A terminal phase — no further transitions."]
@@ -144,7 +144,7 @@ public struct SwiftSyntaxEmitter: Sendable {
     }
 
     /// `lines` as doc comments, each ending with a newline.
-    private func docLines(_ lines: [String], indent: Int) -> String {
+    func docLines(_ lines: [String], indent: Int) -> String {
         lines.map { "\(String(repeating: " ", count: indent))///\($0.isEmpty ? "" : " \($0)")\n" }.joined()
     }
 
@@ -482,6 +482,12 @@ public struct SwiftSyntaxEmitter: Sendable {
     // MARK: - Composed files
 
     private func emitStateMachineSource(for file: EmitPlan) -> String {
+        if file.isPure {
+            return [
+                fileHeader(for: file), emitImportsBlock(for: file, foundation: file.machineNeedsFoundation), "",
+                emitPureMachine(for: file),
+            ].filter { !$0.isEmpty }.joined(separator: "\n")
+        }
         var parts: [String] = [
             fileHeader(for: file),
             emitImportsBlock(for: file, foundation: file.machineNeedsFoundation),
@@ -510,6 +516,8 @@ public struct SwiftSyntaxEmitter: Sendable {
     }
 
     private func emitClientSource(for file: EmitPlan) -> String {
+        // The build plugin declares this file without parsing the machine, so it has to exist.
+        if file.isPure { return fileHeader(for: file) + pureClientNote(for: file) }
         let parts: [String] = [
             fileHeader(for: file),
             emitImportsBlock(for: file, foundation: file.clientNeedsFoundation),
@@ -522,6 +530,7 @@ public struct SwiftSyntaxEmitter: Sendable {
     }
 
     private func emitDependencySource(for file: EmitPlan) -> String {
+        if file.isPure { return fileHeader(for: file) + pureClientNote(for: file) }
         let parts: [String] = [
             fileHeader(for: file),
             emitImportsBlock(for: file, foundation: file.clientNeedsFoundation, dependencies: true),

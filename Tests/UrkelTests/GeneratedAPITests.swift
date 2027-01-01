@@ -227,4 +227,73 @@ struct GeneratedAPITests {
         #expect(files.stateMachine.contains("public import Foundation"))
         #expect(!files.client.contains("import"))
     }
+
+    // MARK: - @pure
+
+    private static func pure(_ transitions: String, header: String = "@pure", hooks: String = "") -> String {
+        """
+        machine Transfer\(header.hasPrefix(":") ? "" : " ")\(header)
+        @states
+          init Idle
+          state Sending(amount: Int)
+          final Done
+        \(hooks)
+        @transitions
+        \(transitions)
+        """
+    }
+
+    @Test(arguments: ["@pure", "@pure  # a value", ": TransferContext @pure"])
+    func pureIsParsedAndPrinted(header: String) throws {
+        let file = try UrkelParser.parse(Self.pure("  Idle -> stop -> Done", header: header))
+        #expect(file.isPure)
+        #expect(file.machineName == "Transfer")
+        #expect(file.contextType == (header.hasPrefix(":") ? "TransferContext" : nil))
+        #expect(try UrkelParser.parse(UrkelParser().printFile(file)) == file)
+    }
+
+    @Test func anUnknownModifierIsAnError() {
+        let error = #expect(throws: UrkelParseError.self) {
+            try UrkelParser.parse(Self.pure("  Idle -> stop -> Done", header: "@fast"))
+        }
+        #expect(error?.message.contains("Unexpected '@fast'") == true)
+        #expect(error?.line == 1)
+    }
+
+    @Test(
+        "A pure machine rejects what it would ignore",
+        arguments: [
+            ("Idle -> stop -> Done / log", "an action: 'Idle -> stop'"),
+            ("Idle -> stop [ready] -> Done", "a guard: 'Idle -> stop'"),
+            ("Idle -> after(1s) -> Done", "a timer: 'Idle -> after'"),
+            ("Idle -> always -> Done", "'always': 'Idle -> always'"),
+            ("Idle -*> poke / log", "an in-place transition: 'Idle -*> poke'"),
+            ("Idle -> stop -> Done => Bank.init", "a sub-machine: 'Idle -> stop'"),
+            ("@on Bank::Closed -> Done", "a reaction: '@on Bank'"),
+            ("Idle -> send(amount: Double) -> Sending", "'Idle -> send' loses 'amount'. Add 'amount: Double' to 'Sending'"),
+            ("* -> stop(reason: String) -> Done", "'* -> stop' loses 'reason'"),
+        ])
+    func impure(transitions: String, message: String) throws {
+        let file = try UrkelParser.parse(Self.pure("  \(transitions)"))
+        let messages = UrkelValidator.validate(file).filter { $0.code == .impureMachine && $0.severity == .error }.map(\.message)
+        #expect(messages.contains { $0.contains(message) }, "\(messages)")
+    }
+
+    @Test func aPureMachineHasNoContextOrHooks() throws {
+        let file = try UrkelParser.parse(Self.pure(
+            "  Idle -> send(amount: Int) -> Sending", header: ": TransferContext @pure", hooks: "@entry Done / log"))
+        let messages = UrkelValidator.validate(file).filter { $0.code == .impureMachine }.map(\.message)
+        #expect(messages.count == 2)
+        #expect(messages.first?.contains("'TransferContext'") == true)
+        #expect(messages.last?.contains("'@entry Done'") == true)
+    }
+
+    @Test func aPureMachineIsSynchronousAndHasNoClient() throws {
+        let files = try Self.emit(Self.pure("  Idle -> send(amount: Int) -> Sending\n  Sending -> finish -> Done"))
+        #expect(files.stateMachine.contains("public enum TransferState: Equatable, Sendable {"))
+        #expect(files.stateMachine.contains("public mutating func send(amount: Int) throws(TransferRefusal) {"))
+        #expect(files.stateMachine.contains("fileprivate init(amount: Int)"))
+        #expect(!files.stateMachine.contains("async"))
+        #expect(files.client.split(separator: "\n").allSatisfy { $0.hasPrefix("//") })
+    }
 }

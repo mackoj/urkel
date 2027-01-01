@@ -35,7 +35,12 @@ UrkelFile ::= { TriviaLine }
    construction time (e.g. a struct of closures for effects). */
 MachineDecl ::= { Whitespace } "machine" Whitespace Identifier
                 [ { Whitespace } ":" { Whitespace } Identifier ]
+                [ { Whitespace } "@pure" ]
                 { Whitespace } Newline
+
+/* "@pure": the machine only moves between states. It has no context,
+   actions, hooks, guards, timers, "always", "-*>", forks or reactions,
+   and each value of an event is kept by the destination (US-1.21). */
 
 
 /* ─── 3. Imports ────────────────────────────────────────────── */

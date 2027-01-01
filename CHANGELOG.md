@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### Added
+
+- **`machine Subscription @pure`**, for a machine that only moves between states. Its transitions are synchronous, it has no
+  client or effects, and its combined state is a value to store in a dictionary, copy and compare. What it would ignore
+  is an error: a context, actions, hooks, guards, timers, `always`, `-*>`, sub-machines, and an event value that the next
+  state doesn't keep.
+
+## 0.5.0
+
 The generated API is smaller and an event that can't happen says so. This release changes how you build machines: see
 [Migrate from 0.4](#migrate-from-04).
 
