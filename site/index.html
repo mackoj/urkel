@@ -3,304 +3,158 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Urkel: state machines the Swift compiler enforces</title>
-<meta name="description" content="Urkel is a small DSL and compiler that turns .urkel state machine descriptions into typestate Swift: move-only machines whose transitions exist only in the states that allow them. Generated at build time by an SPM plugin.">
-<meta property="og:title" content="Urkel: state machines the Swift compiler enforces">
-<meta property="og:description" content="Describe a state machine in a few lines of .urkel. Get typestate Swift where an invalid transition is a compile error, not a runtime guard.">
+<title>Urkel: state machines where the wrong move doesn't compile</title>
+<meta name="description" content="Urkel is a small language and compiler for state machines in Swift. Wrong transitions are build errors, and the generated code depends on nothing.">
+<meta property="og:title" content="Urkel: state machines where the wrong move doesn't compile">
+<meta property="og:description" content="Describe a state machine in a few lines. Get plain Swift where a wrong transition is a build error, with no runtime dependency.">
 <meta property="og:type" content="website">
-<meta name="color-scheme" content="light dark">
+<meta name="theme-color" content="#2be36b">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%2314181f'/%3E%3Ccircle cx='9' cy='16' r='3.4' fill='%23f5f6f2'/%3E%3Ccircle cx='23' cy='9' r='3.4' fill='%23f5f6f2'/%3E%3Ccircle cx='23' cy='23' r='3.4' fill='%2330c26b'/%3E%3Cpath d='M12 14.5l8-4M12 17.5l8 4' stroke='%23f5f6f2' stroke-width='2'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-<link href="https://fonts.googleapis.com/css2?family=Bricolage+Grotesque:opsz,wght@12..96,500;12..96,700;12..96,800&family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:ital,wght@0,400;0,500;0,600;1,400&display=swap" rel="stylesheet">
+<link href="https://fonts.googleapis.com/css2?family=Archivo:wght@500..900&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
 <style>
-/* Palette: cool paper and ink for the page; Xcode's default dark theme for code, since that is where
-   Urkel's output is read; green and red keep their Xcode meaning (build succeeded, error). */
+/* Three flat colours do the talking: green when it builds, red when it doesn't, ink for everything else.
+   Code keeps Xcode's default dark colours, since that is where Urkel's output is read. */
 :root {
-  --paper: #f5f6f2;
-  --paper-2: #eaece5;
-  --ink: #14181f;
-  --muted: #555c68;
-  --rule: #d5d8cf;
-  --link: #1d4fd1;
-  --ok: #1f8a4c;
-  --err: #d0342c;
-  --err-soft: #fbe3e1;
-  --ok-soft: #dcf1e3;
-  /* Xcode "Default (Dark)" */
-  --x-bg: #1f1f24;
-  --x-bg-2: #292a30;
-  --x-line: #393b44;
-  --x-text: #dfdfe0;
-  --x-comment: #7f8c98;
-  --x-key: #fc5fa3;
-  --x-type: #5dd8ff;
-  --x-string: #fc6a5d;
-  --x-number: #d0bf69;
-  --x-err-bg: #4c2a2c;
-  --x-err: #ff8170;
-  --display: "Bricolage Grotesque", ui-sans-serif, system-ui, sans-serif;
-  --body: "IBM Plex Sans", -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  --ok: #2be36b; --err: #ff5a48; --ink: #0c0d10; --paper: #f4f3ee; --dim: #55575f; --sun: #ffd84a;
+  --x-bg: #16171b; --x-bg-2: #212329; --x-line: #3a3d47; --x-text: #e6e6e8; --x-comment: #93a0ad; --x-key: #ff7ab2;
+  --x-type: #6bdfff; --x-string: #ff8170; --x-number: #d9c97c; --x-err-bg: #4a2023; --x-err: #ff9a8c;
+  --display: "Archivo", "Arial Black", system-ui, sans-serif;
   --mono: "IBM Plex Mono", ui-monospace, "SF Mono", Menlo, monospace;
-  --max: 1160px;
-}
-@media (prefers-color-scheme: dark) {
-  :root {
-    --paper: #15181d;
-    --paper-2: #1d2128;
-    --ink: #eceee8;
-    --muted: #a2a8b3;
-    --rule: #2f343d;
-    --link: #8fb0ff;
-    --ok: #4fd18a;
-    --err: #ff7b70;
-    --err-soft: #3a2224;
-    --ok-soft: #1b3326;
-  }
+  color-scheme: light;
 }
 * { box-sizing: border-box; }
 html { scroll-behavior: smooth; }
-@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } *, *::before, *::after { transition: none !important; animation: none !important; } }
-body { margin: 0; background: var(--paper); color: var(--ink); font: 17px/1.6 var(--body); -webkit-font-smoothing: antialiased; overflow-x: clip; }
-a { color: var(--link); text-underline-offset: 3px; text-decoration-thickness: 1px; }
-:focus-visible { outline: 2px solid var(--link); outline-offset: 2px; border-radius: 4px; }
-code, pre, kbd { font-family: var(--mono); }
-:not(pre) > code { font-size: .86em; background: var(--paper-2); border: 1px solid var(--rule); border-radius: 5px; padding: .05em .35em; overflow-wrap: anywhere; }
-h1, h2, h3 { font-family: var(--display); margin: 0; letter-spacing: -.02em; }
-h2 { font-size: clamp(30px, 4.2vw, 46px); line-height: 1.05; font-weight: 800; max-width: 20ch; }
-h3 { font-size: 21px; line-height: 1.2; font-weight: 700; letter-spacing: -.01em; }
-p { margin: 0; }
-.wrap { max-width: var(--max); margin: 0 auto; padding: 0 22px; }
-.lead { font-size: 19px; color: var(--muted); max-width: 62ch; margin-top: 18px; }
-.prose { max-width: 64ch; color: var(--muted); }
-.prose p + p { margin-top: 12px; }
-.grid-2 > *, .hero-grid > *, .guarantees > *, .road > *, .install-grid > * { min-width: 0; }
+body { margin: 0; background: var(--paper); color: var(--ink); font: 500 18px/1.5 var(--display); -webkit-font-smoothing: antialiased; overflow-x: clip; }
+a { color: inherit; text-underline-offset: 4px; text-decoration-thickness: 2px; }
+:focus-visible { outline: 3px solid currentColor; outline-offset: 3px; }
+h1, h2, h3, p, ul, ol, dl, dd, pre { margin: 0; }
+h1, h2, .huge { font-weight: 900; letter-spacing: -.055em; word-spacing: .07em; line-height: .86; text-wrap: balance; }
+h2 { font-size: clamp(46px, 8.6vw, 132px); }
+h3 { font-size: 27px; font-weight: 800; letter-spacing: -.03em; line-height: 1.1; }
+code, pre { font-family: var(--mono); font-weight: 400; }
+:not(pre) > code { font-size: .88em; font-weight: 500; overflow-wrap: anywhere; }
+.wrap { width: min(1400px, 100%); margin: 0 auto; padding: 0 clamp(18px, 3.4vw, 52px); }
+section { padding: clamp(76px, 10vw, 150px) 0; }
+.lead { font-size: clamp(20px, 1.9vw, 27px); line-height: 1.35; max-width: 36ch; letter-spacing: -.015em; }
+.ink { background: var(--ink); color: var(--paper); }
+.sun { background: var(--sun); }
 
-/* Navigation */
-.nav { border-bottom: 1px solid var(--rule); }
-.nav .wrap { display: flex; align-items: center; gap: 26px; height: 64px; }
-.brand { display: flex; align-items: center; gap: 10px; font: 800 21px/1 var(--display); color: var(--ink); text-decoration: none; letter-spacing: -.02em; }
-.brand svg { width: 28px; height: 28px; }
-.nav nav { margin-left: auto; }
-.nav ul { display: flex; gap: 22px; list-style: none; margin: 0; padding: 0; font-size: 15px; }
-.nav ul a { color: var(--muted); text-decoration: none; }
-.nav ul a:hover { color: var(--ink); }
-@media (max-width: 760px) { .nav li:not(:last-child) { display: none; } }
-
-/* Hero */
-.hero { padding: 64px 0 84px; }
-.hero-grid { display: grid; grid-template-columns: minmax(0, .95fr) minmax(0, 1.05fr); gap: 52px; align-items: start; }
-@media (max-width: 1000px) { .hero-grid { grid-template-columns: minmax(0, 1fr); gap: 40px; } }
-.quote { font: italic 17px/1.4 var(--body); color: var(--muted); margin-bottom: 22px; }
-.quote span { font-style: normal; }
-.hero h1 { font-size: clamp(44px, 5.4vw, 68px); line-height: .96; font-weight: 800; letter-spacing: -.035em; }
-.hero .lead { margin-top: 24px; }
-.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 32px; }
-.btn { display: inline-flex; align-items: center; gap: 9px; padding: 12px 20px; border-radius: 10px; font: 600 16px/1 var(--body); text-decoration: none; color: var(--ink); border: 1.5px solid var(--ink); background: transparent; }
+.hero { background: var(--ok); padding: 0 0 clamp(56px, 6vw, 90px); transition: background-color .18s; }
+.hero.failed { background: var(--err); }
+.nav { display: flex; align-items: center; gap: 26px; padding-block: 20px; font-weight: 700; font-size: 16px; }
+.nav a { text-decoration: none; }
+.nav a:hover { text-decoration: underline; }
+.nav .brand { font-size: 26px; font-weight: 900; letter-spacing: -.05em; margin-right: auto; }
+@media (max-width: 720px) { .nav .opt { display: none; } }
+.hero h1 { font-size: clamp(62px, 12.1vw, 206px); margin: clamp(10px, 1.6vw, 26px) 0 clamp(24px, 2.6vw, 42px) -.04em; }
+.hero-grid { display: grid; grid-template-columns: minmax(0, .8fr) minmax(0, 1.2fr); gap: clamp(28px, 4vw, 70px); align-items: start; }
+@media (max-width: 980px) { .hero-grid { grid-template-columns: minmax(0, 1fr); } }
+.actions { display: flex; flex-wrap: wrap; gap: 12px; margin-top: 30px; }
+.btn { padding: 17px 24px; font-size: 18px; font-weight: 800; line-height: 1; text-decoration: none; border: 3px solid var(--ink); }
 .btn.solid { background: var(--ink); color: var(--paper); }
-.btn:hover { background: var(--paper-2); }
-.btn.solid:hover { background: color-mix(in srgb, var(--ink) 86%, var(--paper)); }
-.btn svg { width: 18px; height: 18px; }
-.facts { display: flex; flex-wrap: wrap; gap: 6px 22px; margin: 34px 0 0; padding: 0; list-style: none; font-size: 14.5px; color: var(--muted); }
-.facts li::before { content: ""; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ok); margin-right: 8px; vertical-align: 2px; }
+.btn:hover { background: var(--paper); color: var(--ink); }
+.quote { margin-top: 30px; font-size: 16px; font-weight: 600; max-width: 34ch; }
 
-/* Playground: an editor window */
-.editor { background: var(--x-bg); color: var(--x-text); border-radius: 14px; overflow: hidden; box-shadow: 0 30px 60px -30px rgb(20 24 31 / 45%), 0 0 0 1px rgb(0 0 0 / 30%); }
-.ed-bar { display: flex; align-items: center; gap: 8px; padding: 11px 14px; background: var(--x-bg-2); border-bottom: 1px solid var(--x-line); font-size: 13px; color: var(--x-comment); }
-.ed-bar i { width: 12px; height: 12px; border-radius: 50%; display: inline-block; }
-.ed-bar i:nth-child(1) { background: #ff5f57; } .ed-bar i:nth-child(2) { background: #febc2e; } .ed-bar i:nth-child(3) { background: #28c840; }
-.ed-bar .title { margin-left: 10px; color: var(--x-text); }
-.status { margin-left: auto; display: inline-flex; align-items: center; gap: 7px; font-weight: 500; color: var(--x-text); }
-.status::before { content: ""; width: 9px; height: 9px; border-radius: 50%; background: #30c26b; }
-.status.failed::before { background: var(--x-err); }
-.graph { display: block; width: 100%; height: auto; background: var(--x-bg); border-bottom: 1px solid var(--x-line); }
-.graph .node rect { fill: var(--x-bg-2); stroke: var(--x-line); stroke-width: 1.5; transition: fill .25s, stroke .25s; }
+.editor, .block { background: var(--x-bg); color: var(--x-text); min-width: 0; }
+.bar { display: flex; align-items: center; gap: 14px; padding: 12px 18px; background: var(--x-bg-2); font: 500 14px/1.4 var(--mono); color: var(--x-comment); }
+.bar a, .bar button { margin-left: auto; }
+.status { margin-left: auto; font-weight: 500; color: var(--ok); }
+.status.failed { color: var(--x-err); }
+.graph { display: block; width: 100%; border-bottom: 1px solid var(--x-line); }
+.graph .node rect { fill: var(--x-bg-2); stroke: var(--x-line); stroke-width: 2; }
 .graph .node text { fill: var(--x-text); font: 500 15px var(--mono); }
-.graph .node.final rect { stroke-dasharray: 0; stroke-width: 3; stroke: #4a4d58; }
-.graph .node.current rect { fill: #17324a; stroke: var(--x-type); }
-.graph .edge path { stroke: #5a5e6b; stroke-width: 1.6; fill: none; transition: stroke .25s; }
+.graph .node.final rect { stroke-width: 4; }
+.graph .node.current rect { fill: var(--ok); stroke: var(--ok); }
+.graph .node.current text { fill: var(--ink); }
+.graph .edge path { stroke: #6a6e7b; stroke-width: 1.8; fill: none; }
 .graph .edge text { fill: var(--x-comment); font: 13px var(--mono); }
 .graph .edge.live path { stroke: var(--x-type); }
 .graph .edge.live text { fill: var(--x-type); }
 .graph .start { fill: var(--x-comment); }
-.calls { padding: 14px 16px 6px; display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.calls .label { font-size: 13px; color: var(--x-comment); width: 100%; }
-.calls .label code { background: none; border: 0; padding: 0; color: var(--x-type); font-size: 13px; }
-.call { font: 500 14px var(--mono); color: var(--x-text); background: var(--x-bg-2); border: 1px solid var(--x-line); border-radius: 7px; padding: 7px 11px; cursor: pointer; }
-.call:hover { border-color: #6b6f7d; }
-.call.reuse { color: var(--x-number); }
-.call:disabled { opacity: .4; cursor: not-allowed; }
-.call.reset { margin-left: auto; color: var(--x-comment); background: transparent; }
-.code { margin: 0; padding: 14px 0 18px; font-size: 13.5px; line-height: 1.65; overflow-x: auto; min-height: 236px; }
+.calls { padding: 16px 18px 8px; display: flex; flex-wrap: wrap; gap: 9px; }
+.calls .label { width: 100%; font-size: 15px; font-weight: 600; }
+.calls .label code { color: var(--x-type); }
+button { font: 500 15px var(--mono); color: var(--x-text); background: var(--x-bg-2); border: 2px solid var(--x-line); padding: 10px 13px; cursor: pointer; }
+button:hover { border-color: var(--x-text); }
+button:disabled { opacity: .45; cursor: not-allowed; }
+.call.reset { margin-left: auto; background: none; color: var(--x-comment); }
+.code { padding: 12px 0 18px; font-size: 14px; line-height: 1.65; overflow-x: auto; min-height: 210px; }
 .code .ln { display: block; padding: 0 18px; white-space: pre; }
-.code .ln.new { animation: flash .9s ease-out; }
-@keyframes flash { from { background: rgb(93 216 255 / 14%); } to { background: transparent; } }
 .code .ln.bad { background: var(--x-err-bg); }
-.code .diag { display: block; padding: 2px 18px 4px 40px; margin-bottom: 2px; background: var(--x-err-bg); color: var(--x-err); white-space: pre-wrap; position: relative; font-size: 12.5px; }
-.code .diag::before { content: "!"; position: absolute; left: 18px; top: 4px; width: 14px; height: 14px; border-radius: 50%; background: var(--x-err); color: var(--x-bg); font: 700 10px/14px var(--body); text-align: center; }
-.code .note { display: block; padding: 2px 18px 4px 40px; color: var(--x-comment); font-style: italic; white-space: pre-wrap; font-size: 12.5px; }
-.caption { font-size: 14px; color: var(--muted); margin-top: 12px; }
+.code .diag, .code .note { display: block; padding: 3px 18px 6px 50px; white-space: pre-wrap; font-size: 13px; }
+.code .diag { background: var(--x-err-bg); color: var(--x-err); }
+.code .note { color: var(--x-comment); }
+.t-k { color: var(--x-key); font-weight: 500; } .t-t { color: var(--x-type); } .t-s { color: var(--x-string); }
+.t-n { color: var(--x-number); } .t-c { color: var(--x-comment); } .t-e { color: var(--x-err); }
+.block pre { padding: 18px; font-size: 14px; line-height: 1.6; overflow: auto; max-height: 560px; }
 
-/* Code tokens, Xcode default dark */
-.t-k { color: var(--x-key); font-weight: 500; }
-.t-t { color: var(--x-type); }
-.t-s { color: var(--x-string); }
-.t-n { color: var(--x-number); }
-.t-c { color: var(--x-comment); font-style: italic; }
-.t-e { color: var(--x-err); font-style: normal; }
+.zero { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: clamp(20px, 5vw, 90px); align-items: center; }
+.zero .huge { font-size: clamp(190px, 41vw, 640px); line-height: .72; color: var(--ok); margin-left: -.05em; padding-block: .05em; }
+.zero h2 { font-size: clamp(40px, 5.6vw, 88px); line-height: .92; margin-bottom: 26px; }
+@media (max-width: 800px) { .zero { grid-template-columns: minmax(0, 1fr); } }
+.facts { display: grid; grid-template-columns: repeat(3, 1fr); gap: 34px; margin-top: clamp(50px, 7vw, 100px); padding-top: 26px; border-top: 4px solid currentColor; }
+.facts b { display: block; white-space: nowrap; font-size: clamp(38px, 4.2vw, 62px); font-weight: 900; letter-spacing: -.05em; line-height: 1; margin-bottom: 10px; }
+@media (max-width: 800px) { .facts { grid-template-columns: 1fr; } }
 
-/* Static code blocks */
-.block { background: var(--x-bg); color: var(--x-text); border-radius: 12px; overflow: hidden; }
-.block .ed-bar { padding: 9px 14px; }
-.block pre { margin: 0; padding: 16px 18px; font-size: 13.5px; line-height: 1.6; overflow-x: auto; }
-.copy { margin-left: auto; font: 500 12.5px var(--body); color: var(--x-comment); background: transparent; border: 1px solid var(--x-line); border-radius: 6px; padding: 3px 9px; cursor: pointer; }
-.copy:hover { color: var(--x-text); }
+.step { display: grid; grid-template-columns: minmax(0, .7fr) minmax(0, 1.3fr); gap: clamp(22px, 4vw, 70px); align-items: start; padding-top: 26px; margin-top: clamp(44px, 5vw, 76px); border-top: 4px solid var(--ink); }
+@media (max-width: 900px) { .step { grid-template-columns: minmax(0, 1fr); } }
+.step h3 { font-size: clamp(34px, 4.2vw, 64px); font-weight: 900; letter-spacing: -.05em; line-height: .92; margin-bottom: 16px; }
+.step p { max-width: 34ch; }
 
-/* Sections */
-section { padding: 96px 0; border-top: 1px solid var(--rule); }
-.grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 44px; align-items: start; margin-top: 44px; }
-@media (max-width: 900px) { .grid-2 { grid-template-columns: minmax(0, 1fr); gap: 28px; } }
-
-/* The sequence: write, build, implement */
-.seq { list-style: none; padding: 0; margin: 44px 0 0; display: grid; grid-template-columns: repeat(3, 1fr); gap: 0; counter-reset: s; border-top: 1.5px solid var(--ink); }
-@media (max-width: 900px) { .seq { grid-template-columns: 1fr; } }
-.seq li { padding: 22px 26px 0 0; counter-increment: s; }
-.seq li::before { content: counter(s); display: block; font: 800 40px/1 var(--display); color: var(--ink); margin-bottom: 12px; }
-.seq p { color: var(--muted); font-size: 15.5px; margin-top: 8px; }
-@media (max-width: 900px) { .seq li { padding: 22px 0; border-bottom: 1px solid var(--rule); } }
-
-/* Guarantees */
-.guarantees { display: grid; grid-template-columns: repeat(2, 1fr); gap: 52px 56px; margin-top: 52px; }
-@media (max-width: 860px) { .guarantees { grid-template-columns: 1fr; gap: 40px; } }
-.g p { color: var(--muted); margin-top: 10px; font-size: 16px; }
-.g .block { margin-top: 16px; }
-.g .by { font-size: 14px; color: var(--muted); margin-top: 10px; }
-
-/* Comparison */
-.table-scroll { overflow-x: auto; margin-top: 40px; border-top: 1.5px solid var(--ink); }
-table { border-collapse: collapse; width: 100%; min-width: 720px; font-size: 15.5px; }
-th, td { text-align: left; padding: 14px 16px 14px 0; border-bottom: 1px solid var(--rule); vertical-align: top; }
-thead th { font-weight: 600; font-size: 14px; color: var(--muted); }
-tbody th { font-weight: 600; }
-tr.us th, tr.us td { background: var(--ok-soft); }
-tr.us th { padding-left: 12px; }
-.y { color: var(--ok); font-weight: 600; }
-.n { color: var(--err); font-weight: 600; }
-.m { color: var(--muted); }
-.fit { display: grid; grid-template-columns: 1fr 1fr; gap: 44px; margin-top: 52px; }
-@media (max-width: 800px) { .fit { grid-template-columns: 1fr; gap: 28px; } }
-.fit ul { margin: 12px 0 0; padding-left: 20px; color: var(--muted); }
-.fit li { margin: 5px 0; }
-
-/* Language */
-.lang { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 48px; margin-top: 44px; align-items: start; }
-@media (max-width: 940px) { .lang { grid-template-columns: minmax(0, 1fr); } }
-.lang > *, .fit > *, .seq > * { min-width: 0; }
-dl.constructs { margin: 0; }
-dl.constructs div { padding: 14px 0; border-bottom: 1px solid var(--rule); }
-dl.constructs div:first-child { padding-top: 0; }
-dt { font-weight: 600; }
-dd { margin: 4px 0 0; color: var(--muted); font-size: 15.5px; }
-.tabs [role="tablist"] { display: flex; flex-wrap: wrap; gap: 4px; margin-bottom: 12px; }
-.tabs [role="tab"] { font: 500 14.5px var(--body); padding: 7px 13px; border-radius: 8px; border: 1px solid transparent; background: transparent; color: var(--muted); cursor: pointer; }
-.tabs [role="tab"][aria-selected="true"] { color: var(--ink); border-color: var(--rule); background: var(--paper-2); }
-.tabs .panel > p { color: var(--muted); font-size: 15px; margin-bottom: 12px; }
+[role="tablist"] { display: flex; flex-wrap: wrap; gap: 10px; margin: clamp(36px, 4vw, 60px) 0 26px; }
+[role="tab"] { font: 800 18px var(--display); color: var(--paper); background: none; border: 3px solid var(--paper); padding: 12px 19px; }
+[role="tab"][aria-selected="true"] { background: var(--ok); color: var(--ink); border-color: var(--ok); }
+.panel > p { max-width: 62ch; margin-bottom: 24px; font-size: 20px; }
 .js .panel[hidden] { display: none; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 18px; align-items: start; }
+@media (max-width: 1000px) { .pair { grid-template-columns: minmax(0, 1fr); } }
 
-/* Code tour */
-.tour { margin-top: 40px; }
-.tour .panel > p { font-size: 16px; max-width: 72ch; }
-.tour-pair { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 16px; align-items: start; }
-@media (max-width: 960px) { .tour-pair { grid-template-columns: minmax(0, 1fr); } }
-.tour-pair pre { max-height: 640px; overflow: auto; }
-.src { margin-left: auto; color: var(--x-comment); font-size: 12.5px; text-decoration: none; }
-.src:hover { color: var(--x-text); text-decoration: underline; }
+.two { display: grid; grid-template-columns: 1fr 1fr; gap: clamp(28px, 5vw, 90px); margin-top: clamp(40px, 5vw, 76px); }
+@media (max-width: 800px) { .two { grid-template-columns: minmax(0, 1fr); } }
+.two > div { border-top: 4px solid var(--ink); padding-top: 20px; min-width: 0; }
+.two ul, .install ul { list-style: none; padding: 0; margin-top: 18px; }
+.two li, .install li { padding: 13px 0; border-bottom: 1.5px solid color-mix(in srgb, currentColor 32%, transparent); }
 
-/* Numbers */
-.stats { display: grid; grid-template-columns: repeat(4, 1fr); margin-top: 44px; border-top: 1.5px solid var(--ink); }
-@media (max-width: 860px) { .stats { grid-template-columns: repeat(2, 1fr); } }
-.stat { padding: 22px 22px 0 0; }
-.stat b { display: block; font: 800 44px/1 var(--display); letter-spacing: -.03em; }
-.stat span { display: block; color: var(--muted); font-size: 15px; margin-top: 8px; max-width: 24ch; }
-.small { color: var(--muted); font-size: 14px; margin-top: 28px; }
-
-/* Roadmap */
-.road { display: grid; grid-template-columns: repeat(3, 1fr); gap: 32px; margin-top: 44px; }
-@media (max-width: 900px) { .road { grid-template-columns: 1fr; } }
-.road h3 { display: flex; align-items: center; gap: 10px; padding-bottom: 12px; border-bottom: 1.5px solid var(--ink); }
-.road h3::before { content: ""; width: 12px; height: 12px; border-radius: 50%; flex: none; }
-.road .stable h3::before { background: var(--ok); }
-.road .works h3::before { background: #d39b1c; }
-.road .planned h3::before { background: transparent; border: 2px dashed var(--muted); }
-.road ul { list-style: none; margin: 0; padding: 0; }
-.road li { padding: 12px 0; border-bottom: 1px solid var(--rule); font-size: 15.5px; }
-.road li span { display: block; color: var(--muted); font-size: 14.5px; margin-top: 2px; }
-.limits { margin-top: 64px; }
-.limits h3 { margin-bottom: 4px; }
-.limits ul { margin: 14px 0 0; padding-left: 20px; color: var(--muted); max-width: 72ch; }
-.limits li { margin: 8px 0; }
-.limits li strong { color: var(--ink); font-weight: 600; }
-
-/* Install */
-.install-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20px 44px; margin-top: 44px; align-items: start; }
-.install-grid .wide { grid-column: 1 / -1; }
-@media (max-width: 900px) { .install-grid { grid-template-columns: minmax(0, 1fr); } }
-.install-grid ul { margin: 0; padding-left: 20px; color: var(--muted); }
-.install-grid li { margin: 0 0 10px; }
-
-/* Credits and footer */
-.credits p { max-width: 66ch; color: var(--muted); margin-top: 16px; }
-footer { border-top: 1px solid var(--rule); padding: 36px 0 52px; font-size: 14.5px; color: var(--muted); }
-footer .wrap { display: flex; flex-wrap: wrap; gap: 10px 26px; }
-footer a { color: var(--muted); }
+.red { background: var(--err); }
+.install { background: var(--ok); }
+.install .block { margin-top: clamp(36px, 4vw, 60px); }
+.install .block pre { font-size: clamp(14px, 1.35vw, 19px); }
+.repos { margin-top: clamp(36px, 4vw, 60px); border-top: 4px solid currentColor; }
+.repos a { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 8px 40px; align-items: baseline; padding: 24px 0; border-bottom: 1.5px solid #55585f; text-decoration: none; }
+.repos b { font-size: clamp(28px, 4.6vw, 70px); font-weight: 900; letter-spacing: -.05em; line-height: 1; }
+.repos a:hover b { color: var(--ok); }
+@media (max-width: 800px) { .repos a { grid-template-columns: minmax(0, 1fr); } }
+footer { background: var(--ink); color: var(--paper); padding-bottom: 60px; font-size: 16px; }
+footer p { max-width: 76ch; color: #b9bbc2; }
+footer nav { display: flex; flex-wrap: wrap; gap: 10px 26px; margin-top: 24px; }
+@media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } * { transition: none !important; } }
 </style>
 </head>
 <body>
-<header class="nav">
+<header class="hero" id="hero">
   <div class="wrap">
-    <a class="brand" href="#top" aria-label="Urkel home">
-      <svg viewBox="0 0 32 32" aria-hidden="true"><rect width="32" height="32" rx="8" fill="currentColor"/><circle cx="9" cy="16" r="3.4" style="fill:var(--paper)"/><circle cx="23" cy="9" r="3.4" style="fill:var(--paper)"/><circle cx="23" cy="23" r="3.4" fill="#30c26b"/><path d="M12 14.5l8-4M12 17.5l8 4" style="stroke:var(--paper)" stroke-width="2"/></svg>
-      Urkel
-    </a>
-    <nav aria-label="Main">
-      <ul>
-        <li><a href="#how">How it works</a></li>
-        <li><a href="#why">Why</a></li>
-        <li><a href="#language">Language</a></li>
-        <li><a href="#tour">Code tour</a></li>
-        <li><a href="#roadmap">Roadmap</a></li>
-        <li><a href="#install">Install</a></li>
-        <li><a href="https://github.com/mackoj/urkel">GitHub</a></li>
-      </ul>
+    <nav class="nav" aria-label="Main">
+      <a class="brand" href="#hero">urkel</a>
+      <a class="opt" href="#how">How it works</a>
+      <a class="opt" href="#language">Language</a>
+      <a class="opt" href="#limits">Limits</a>
+      <a href="#install">Install</a>
+      <a href="https://github.com/mackoj/urkel">GitHub</a>
     </nav>
-  </div>
-</header>
-
-<main id="top">
-<section class="hero" style="border-top:0">
-  <div class="wrap hero-grid">
-    <div>
-      <p class="quote">“Did I do that?” <span>Never ask that about a state transition again.</span></p>
-      <h1>State machines the Swift compiler enforces.</h1>
-      <p class="lead">Describe a state machine in a few lines of <code>.urkel</code>. Urkel generates typestate Swift where every state is a type and every transition is <code>consuming</code>, so a call from the wrong state is a build error, not a runtime <code>guard</code>.</p>
-      <div class="actions">
-        <a class="btn solid" href="#install">Add it to your package</a>
-        <a class="btn" href="https://github.com/mackoj/urkel">
-          <svg viewBox="0 0 16 16" fill="currentColor" aria-hidden="true"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>
-          View on GitHub
-        </a>
+    <h1 id="verdict">This compiles.</h1>
+    <div class="hero-grid">
+      <div>
+        <p class="lead">Urkel is a small language for state machines in Swift. Every state becomes a type, so a move your machine doesn't allow is a build error.</p>
+        <div class="actions">
+          <a class="btn solid" href="#install">Add it to your package</a>
+          <a class="btn" href="https://github.com/mackoj/urkel">Read the source</a>
+        </div>
+        <p class="quote">“Did I do that?” No. Xcode stopped you.</p>
       </div>
-      <ul class="facts" aria-label="Requirements and integration">
-        <li>Swift 6.2, macOS 13+</li>
-        <li>SwiftPM build plugin</li>
-        <li><code>~Copyable</code> machines</li>
-        <li>swift-dependencies client</li>
-      </ul>
-    </div>
-
-    <div>
       <div class="editor" id="playground">
-        <div class="ed-bar"><i></i><i></i><i></i><span class="title">Checkout.swift</span><span class="status" id="status" role="status" aria-live="polite">Build Succeeded</span></div>
+        <div class="bar">Checkout.swift<span class="status" id="status" role="status" aria-live="polite">Build Succeeded</span></div>
         <svg class="graph" viewBox="0 0 560 168" role="img" aria-label="Checkout machine: Cart goes to Paying with pay, Paying goes to Receipt with succeed, Paying goes back to Cart with fail.">
           <defs>
             <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M0 0L10 5L0 10z" fill="#5a5e6b"/></marker>
@@ -323,35 +177,36 @@ footer a { color: var(--muted); }
           <button class="call reuse" data-call="reuse" disabled>reuse an old value</button>
           <button class="call reset" data-call="reset">Reset</button>
         </div>
-        <pre class="code" id="transcript" aria-live="polite"></pre>
+        <pre class="code" id="transcript" tabindex="0"></pre>
       </div>
-      <p class="caption">The errors are the Swift compiler's own diagnostics for the code Urkel generates from <a href="#how">Checkout.urkel</a>.</p>
+    </div>
+  </div>
+</header>
+
+<main>
+<section class="ink" id="cost">
+  <div class="wrap">
+    <div class="zero">
+      <div class="huge" aria-hidden="true">0</div>
+      <div>
+        <h2>Zero dependencies in your app.</h2>
+        <p class="lead">The output is ordinary Swift that imports Foundation. You link no Urkel module. Delete the plugin, keep the files, and your code still builds.</p>
+      </div>
+    </div>
+    <div class="facts">
+      <div><b>1 binary</b>is all the prebuilt plugin downloads. No swift-syntax to compile.</div>
+      <div><b>0.8 ms</b>to parse, check and generate a typical machine. <a href="https://github.com/mackoj/urkel/blob/main/docs/performance.md">How it's measured</a></div>
+      <div><b>20 machines</b>are generated and compiled on macOS and Linux for every change, and the key ones are run.</div>
     </div>
   </div>
 </section>
 
 <section id="how">
   <div class="wrap">
-    <h2>Write the machine. Build. Implement the effects.</h2>
-    <p class="lead">Urkel generates the interface and the rules. You keep the behaviour in plain closures over your own types.</p>
-    <ol class="seq">
-      <li>
-        <h3>Describe it in <code>.urkel</code></h3>
-        <p>States and typed events, in a file that reads like the diagram on the whiteboard. Bring your own types: <code>pay(amount: Int)</code>, <code>state(userId: String) Authenticated</code>.</p>
-      </li>
-      <li>
-        <h3>Build</h3>
-        <p>The <code>UrkelPlugin</code> build-tool plugin compiles every <code>.urkel</code> file on each build into the machine, a runtime builder and a <a href="https://github.com/pointfreeco/swift-dependencies">swift-dependencies</a> client. Output is parsed back with SwiftParser before it is written.</p>
-      </li>
-      <li>
-        <h3>Implement the effects</h3>
-        <p>Each transition is a <code>@Sendable</code> closure over your context. The client comes with <code>testValue</code> and <code>previewValue</code> for tests and previews.</p>
-      </li>
-    </ol>
-    <div class="grid-2">
-      <div class="block">
-        <div class="ed-bar"><span class="title">Checkout.urkel</span></div>
-<pre><code class="urkel">## A checkout flow.
+    <h2>Draw&nbsp;it. Build&nbsp;it. Fill&nbsp;it&nbsp;in.</h2>
+    <div class="step">
+      <div><h3>You write the machine</h3><p>States, events and where they lead. It reads like the diagram on your whiteboard, and the types are yours.</p></div>
+      <div class="block"><div class="bar">Checkout.urkel</div><pre tabindex="0"><code class="urkel">## A checkout flow.
 machine Checkout: CheckoutContext
 
 @states
@@ -360,14 +215,27 @@ machine Checkout: CheckoutContext
   final Receipt
 
 @transitions
-  # [Current] -> [Event(Payload)]  -> [Next]
-  Cart        -> pay(amount: Int)  -> Paying
-  Paying      -> succeed           -> Receipt
-  Paying      -> fail              -> Cart</code></pre>
-      </div>
-      <div class="block">
-        <div class="ed-bar"><span class="title">Your code</span></div>
-<pre><code class="swift">let runtime = CheckoutClientRuntime(
+  Cart        -&gt; pay(amount: Int)  -&gt; Paying
+  Paying      -&gt; succeed           -&gt; Receipt
+  Paying      -&gt; fail              -&gt; Cart</code></pre></div>
+    </div>
+    <div class="step">
+      <div><h3>Urkel writes the rules</h3><p><code>pay</code> exists on <code>Cart</code> and nowhere else. Each call consumes the old state, so you can't use it twice.</p></div>
+      <div class="block"><div class="bar">Generated on build, bodies omitted</div><pre tabindex="0"><code class="swift">extension CheckoutMachine where Phase == CheckoutPhase.Cart {
+    public consuming func pay(amount: Int) async throws
+        -&gt; CheckoutMachine&lt;CheckoutPhase.Paying&gt;
+}
+
+extension CheckoutMachine where Phase == CheckoutPhase.Paying {
+    public consuming func succeed() async throws
+        -&gt; CheckoutMachine&lt;CheckoutPhase.Receipt&gt;
+    public consuming func fail() async throws
+        -&gt; CheckoutMachine&lt;CheckoutPhase.Cart&gt;
+}</code></pre></div>
+    </div>
+    <div class="step">
+      <div><h3>You write the effects</h3><p>One closure per transition. Swap them in tests, or use <code>.noop</code> to move through the phases with no effects.</p></div>
+      <div class="block"><div class="bar">Your code</div><pre tabindex="0"><code class="swift">let client = CheckoutClient.fromRuntime(CheckoutClientRuntime(
     initialContext: { CheckoutContext() },
     payIntTransition: { context, amount in
         var context = context
@@ -376,176 +244,19 @@ machine Checkout: CheckoutContext
     },
     succeedTransition: { context in context },
     failTransition: { context in context }
-)</code></pre>
-      </div>
+))</code></pre></div>
     </div>
   </div>
 </section>
 
-<section id="why">
+<section class="ink" id="language">
   <div class="wrap">
-    <h2>An enum knows the state. Only a type can forbid the transition.</h2>
-    <div class="grid-2">
-      <div class="prose">
-        <p>Build a driving simulator with an enum and a few booleans, and the compiler will happily let you call <code>car.accelerate()</code> while the engine is off. It has no idea what your domain allows.</p>
-        <p>So every method grows a <code>guard</code>, every guard grows an error case, and the one you forget is the bug you find in production. With concurrency, the state can also change between the check and the work.</p>
-        <p>Urkel moves the check into the type signature. A method that is illegal in the current state does not exist on the current type.</p>
-      </div>
-      <div class="block">
-        <div class="ed-bar"><span class="title">Without Urkel</span></div>
-<pre><code class="swift">var state: State = .cart
-func succeed() async throws {
-    guard state == .paying else {
-        throw CheckoutError.invalidState
-    }
-    await capturePayment()   // state may change here
-    state = .receipt
-}</code></pre>
-      </div>
-    </div>
-
-    <div class="guarantees">
-      <div class="g">
-        <h3>Illegal transitions do not compile</h3>
-        <p>Each state is a phantom type parameter, and each transition lives in an extension constrained to the states that allow it.</p>
-        <div class="block"><pre><code class="swift">extension CheckoutMachine where Phase == CheckoutPhase.Paying {
-    public consuming func succeed() async throws
-        -> CheckoutMachine&lt;CheckoutPhase.Receipt&gt;
-}</code></pre></div>
-        <p class="by">Typestate pattern, generic <code>Machine&lt;Phase&gt;</code></p>
-      </div>
-      <div class="g">
-        <h3>A state can be used only once</h3>
-        <p>Machines are <code>~Copyable</code> and transitions are <code>consuming</code>. Moving to the next state ends the old value, so there is only ever one live value per machine.</p>
-        <div class="block"><pre><code class="swift">let paying = try await cart.pay(amount: 4_200)
-let again = try await cart.pay(amount: 4_200)
-// error: 'cart' consumed more than once</code></pre></div>
-        <p class="by">Noncopyable types and move semantics</p>
-      </div>
-      <div class="g">
-        <h3>Effects cross tasks safely</h3>
-        <p>Machines are <code>Sendable</code> and every transition closure is <code>@Sendable</code>, so the generated code compiles under Swift 6 strict concurrency without spreading <code>@MainActor</code> through your codebase.</p>
-        <p class="by"><code>@Sendable</code> closures, Swift 6 language mode</p>
-      </div>
-      <div class="g">
-        <h3>Your types, no runtime cost</h3>
-        <p>State markers are empty enums that exist only at compile time. Payloads and context are your own structs, classes or actors: Urkel generates the interface, not a framework you have to adopt.</p>
-        <p class="by">Phantom types, bring your own types</p>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="compare">
-  <div class="wrap">
-    <h2>How it compares.</h2>
-    <p class="lead">Most state machine approaches give you one or two of these properties. Urkel's aim is all three, checked by the compiler.</p>
-    <div class="table-scroll">
-      <table>
-        <thead>
-          <tr><th scope="col">Approach</th><th scope="col">Wrong transition</th><th scope="col">Duplicated state</th><th scope="col">Concurrency</th><th scope="col">Learning curve</th><th scope="col">Runtime overhead</th></tr>
-        </thead>
-        <tbody>
-          <tr><th scope="row">Enum-based FSM</th><td class="m">Caught by <code>guard</code> at run time</td><td class="n">Shared mutable state</td><td class="n">Needs locks</td><td>Familiar</td><td class="y">None</td></tr>
-          <tr><th scope="row">Redux / MVVM store</th><td class="m">Loosely checked</td><td class="n">Shared store</td><td class="m">Races possible</td><td>Familiar</td><td class="m">Some</td></tr>
-          <tr><th scope="row">Hand-written actors</th><td class="n">Up to discipline</td><td class="y">Actor isolation</td><td class="y">Actor exclusion</td><td>Complex</td><td class="m">Some</td></tr>
-          <tr class="us"><th scope="row">Urkel</th><td class="y">Compile error</td><td class="y">Noncopyable</td><td class="y"><code>Sendable</code> throughout</td><td>Swift 5.9+ ownership features</td><td class="y">None</td></tr>
-        </tbody>
-      </table>
-    </div>
-    <div class="fit">
-      <div>
-        <h3>Reach for Urkel when</h3>
-        <ul>
-          <li>a flow has more than three or four states and will grow;</li>
-          <li>transitions are async and run across tasks;</li>
-          <li>you want the rules checked at compile time, not in review.</li>
-        </ul>
-      </div>
-      <div>
-        <h3>Keep the enum when</h3>
-        <ul>
-          <li>the machine is trivial: on and off, or a couple of states;</li>
-          <li>you are modelling app-wide state rather than one process;</li>
-          <li>your team is not yet comfortable with <code>~Copyable</code> and <code>consuming</code>.</li>
-        </ul>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="language">
-  <div class="wrap">
-    <h2>A small language for real machines.</h2>
-    <p class="lead">The 24 machines in <a href="https://github.com/mackoj/urkel/tree/main/Examples/Showcase">Examples/Showcase</a> use every construct: Bluetooth peripherals, media players, game AI, checkouts and login flows.</p>
-    <div class="lang">
-      <dl class="constructs">
-        <div><dt>Guards, actions and hooks</dt><dd><code>[isValid]</code> / <code>[else]</code> branches return a combined state enum to match on; <code>/ track</code> actions and <code>@entry</code> / <code>@exit</code> hooks run around each transition.</dd></div>
-        <div><dt>Timers and eventless moves</dt><dd><code>after(30s)</code> becomes a cancellable <code>startTimer(onFire:)</code>; <code>always</code> becomes <code>autoTransition()</code>; internal <code>-*&gt;</code> handlers run without leaving the state.</dd></div>
-        <div><dt>Hierarchy and composition</dt><dd>Compound states with <code>@history</code>, data carried by states, <code>@import</code> sub-machines forked with <code>=&gt; Sub.init</code>, <code>@on Sub::State</code> reactions and <code>@parallel</code> regions.</dd></div>
-        <div><dt>Context, or none</dt><dd><code>machine Checkout: CheckoutContext</code> threads your context through every transition; <code>machine Toggle</code> leaves closures to capture what they need.</dd></div>
-        <div><dt>Tooling</dt><dd>A build plugin, an <code>urkel-generate</code> command plugin for checked-in output, and a CLI to <code>generate</code>, <code>watch</code>, <code>validate</code>, list <code>paths</code>, write <code>test-stubs</code> and <code>visualize</code> as interactive HTML. Kotlin and other targets through Mustache templates.</dd></div>
-      </dl>
-      <div class="tabs">
-        <div role="tablist" aria-label="Examples">
-          <button role="tab" id="tab-gen" aria-controls="panel-gen" aria-selected="true">Generated machine</button>
-          <button role="tab" id="tab-lib" aria-controls="panel-lib" aria-selected="false">Embed the compiler</button>
-        </div>
-        <div class="panel" role="tabpanel" id="panel-gen" aria-labelledby="tab-gen">
-          <p>Every state becomes an empty enum. The machine is generic over it, move-only, and carries your context.</p>
-          <div class="block"><pre><code class="swift">// Generated for Checkout.urkel (bodies omitted)
-public enum CheckoutPhase {
-    public enum Cart {}
-    public enum Paying {}
-    public enum Receipt {}
-}
-
-public struct CheckoutMachine&lt;Phase&gt;: ~Copyable, Sendable {
-    fileprivate let _context: CheckoutContext
-    fileprivate let _payInt: @Sendable (CheckoutContext, Int) async throws -> CheckoutContext
-
-    /// Read-only access to the context without consuming the machine.
-    public borrowing func withContext&lt;R&gt;(_ body: (borrowing CheckoutContext) throws -> R) rethrows -> R
-}
-
-extension CheckoutMachine where Phase == CheckoutPhase.Cart {
-    public consuming func pay(amount: Int) async throws -> CheckoutMachine&lt;CheckoutPhase.Paying&gt;
-}</code></pre></div>
-        </div>
-        <div class="panel" role="tabpanel" id="panel-lib" aria-labelledby="tab-lib" hidden>
-          <p>Parser, validator and emitters are separate products for editors and tools. Typed throws, <code>Sendable</code> value types, no file system.</p>
-          <div class="block"><pre><code class="swift">import UrkelParser
-import UrkelValidation
-import UrkelEmitterSwift
-
-let file = try UrkelParser.parse(source)              // throws(UrkelParseError)
-let diagnostics = UrkelValidator.validate(file)       // [Diagnostic]
-let swift = try SwiftSyntaxEmitter().emit(file: file) // throws(SwiftSyntaxEmitterError)</code></pre></div>
-        </div>
-      </div>
-    </div>
-  </div>
-</section>
-
-<section id="tour">
-  <div class="wrap">
-    <h2>Code tour.</h2>
-    <p class="lead">Machines from <a href="https://github.com/mackoj/urkel/tree/main/Examples/Showcase">Examples/Showcase</a>, as written, next to what Urkel generates from them.</p>
-    <div class="tabs tour">
-      <div role="tablist" aria-label="Code tour">
-        <button role="tab" id="tab-tour-toggle" aria-controls="panel-tour-toggle" aria-selected="true">Toggle</button>
-        <button role="tab" id="tab-tour-timers" aria-controls="panel-tour-timers" aria-selected="false">Timers</button>
-        <button role="tab" id="tab-tour-guards" aria-controls="panel-tour-guards" aria-selected="false">Guards and hooks</button>
-        <button role="tab" id="tab-tour-hierarchy" aria-controls="panel-tour-hierarchy" aria-selected="false">Nested states</button>
-        <button role="tab" id="tab-tour-client" aria-controls="panel-tour-client" aria-selected="false">Dependency client</button>
-        <button role="tab" id="tab-tour-always" aria-controls="panel-tour-always" aria-selected="false">Eventless moves</button>
-      </div>
-      <div class="panel" role="tabpanel" id="panel-tour-toggle" aria-labelledby="tab-tour-toggle">
-        <p>The smallest machine: two states and one event. <code>toggle()</code> exists on <code>Off</code> and on <code>On</code>, with a different return type on each, and the final <code>Destroyed</code> phase has no transitions at all.</p>
-        <div class="tour-pair">
-          <div class="block">
-            <div class="ed-bar"><span class="title">toggle.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/toggle.urkel">View in Showcase</a></div>
-<pre><code class="urkel">## The simplest possible machine.
+    <h2>Small language. Real machines.</h2>
+    <div role="tablist" aria-label="Example machines"><button role="tab" id="tab-toggle" aria-controls="panel-toggle" aria-selected="true">Toggle</button><button role="tab" id="tab-door-lock" aria-controls="panel-door-lock" aria-selected="false">Guards and hooks</button><button role="tab" id="tab-player" aria-controls="panel-player" aria-selected="false">Nested states</button><button role="tab" id="tab-traffic-light" aria-controls="panel-traffic-light" aria-selected="false">Timers</button></div>
+      <div class="panel" role="tabpanel" id="panel-toggle" aria-labelledby="tab-toggle">
+        <p>Two states, one event. <code>toggle()</code> exists on <code>Off</code> and on <code>On</code> with a different return type on each. <code>Destroyed</code> has no methods at all.</p>
+        <div class="pair">
+          <div class="block"><div class="bar">toggle.urkel<a href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/toggle.urkel">Source</a></div><pre tabindex="0"><code class="urkel">## The simplest possible machine.
 ## Demonstrates: core structure, wildcard source (*), final state.
 machine Toggle
 
@@ -557,93 +268,22 @@ machine Toggle
 @transitions
   Off -&gt; toggle   -&gt; On
   On  -&gt; toggle   -&gt; Off
-  *   -&gt; destroy  -&gt; Destroyed
-
-@invariants
-  ## Both active states are reachable from init
-  reachable(On)
-  ## The terminal state is always reachable
-  reachable(Destroyed)
-  ## Every state has at least one outgoing transition
-  noDeadlock
-  ## No (state, event) pair routes to two unguarded destinations
-  deterministic</code></pre>
-          </div>
-          <div class="block">
-            <div class="ed-bar"><span class="title">Generated Swift</span></div>
-<pre><code class="swift">// Generated for toggle.urkel (bodies omitted)
-public enum TogglePhase {
-    /// The initial phase.
-    public enum Off {}
-    public enum On {}
-    /// A terminal phase — no further transitions.
-    public enum Destroyed {}
-}
-
-public struct ToggleMachine&lt;Phase&gt;: ~Copyable, Sendable { … }
-
-extension ToggleMachine where Phase == TogglePhase.Off {
-    public consuming func toggle() -&gt; ToggleMachine&lt;TogglePhase.On&gt;
+  *   -&gt; destroy  -&gt; Destroyed</code></pre></div>
+          <div class="block"><div class="bar">Generated Swift, bodies omitted</div><pre tabindex="0"><code class="swift">extension ToggleMachine where Phase == TogglePhase.Off {
+    public consuming func toggle() async throws -&gt; ToggleMachine&lt;TogglePhase.On&gt;
+    public consuming func destroy() async throws -&gt; ToggleMachine&lt;TogglePhase.Destroyed&gt;
 }
 
 extension ToggleMachine where Phase == TogglePhase.On {
-    public consuming func toggle() -&gt; ToggleMachine&lt;TogglePhase.Off&gt;
-}</code></pre>
-          </div>
+    public consuming func toggle() async throws -&gt; ToggleMachine&lt;TogglePhase.Off&gt;
+    public consuming func destroy() async throws -&gt; ToggleMachine&lt;TogglePhase.Destroyed&gt;
+}</code></pre></div>
         </div>
       </div>
-      <div class="panel" role="tabpanel" id="panel-tour-timers" aria-labelledby="tab-tour-timers" hidden>
-        <p><code>after(30s)</code> becomes a cancellable timer. Start it when you enter <code>Red</code>; <code>onFire</code> hands the machine back so you can move on with <code>toGreen()</code>. Leaving <code>Red</code> any other way cancels the timer.</p>
-        <div class="tour-pair">
-          <div class="block">
-            <div class="ed-bar"><span class="title">traffic-light.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/traffic-light.urkel">View in Showcase</a></div>
-<pre><code class="urkel">## Classic timer-driven state machine.
-## Demonstrates: after() timer, cyclic transitions, wildcard emergency stop.
-machine TrafficLight
-
-@states
-  init Red
-  state Green
-  state Yellow
-  final Emergency
-
-@transitions
-  Red    -&gt; after(30s) -&gt; Green
-  Green  -&gt; after(25s) -&gt; Yellow
-  Yellow -&gt; after(5s)  -&gt; Red
-  *      -&gt; emergency  -&gt; Emergency
-
-@invariants
-  ## The full three-colour cycle is reachable
-  reachable(Green)
-  reachable(Yellow)
-  ## Emergency stop is always accessible
-  reachable(Emergency)
-  ## Intentional: this machine cycles forever — allPathsReachFinal is NOT declared
-  noDeadlock
-  deterministic</code></pre>
-          </div>
-          <div class="block">
-            <div class="ed-bar"><span class="title">Generated Swift</span></div>
-<pre><code class="swift">// Generated for traffic-light.urkel (bodies omitted)
-extension TrafficLightMachine where Phase == TrafficLightPhase.Red {
-    /// Starts the 30-second timer for `Red → Green`.
-    public consuming func startTimer(
-        onFire: @escaping @Sendable (consuming TrafficLightMachine&lt;TrafficLightPhase.Red&gt;) async -&gt; Void
-    ) -&gt; TrafficLightMachine&lt;TrafficLightPhase.Red&gt;
-
-    /// Performs the timer-fired transition `Red → Green`.
-    public consuming func toGreen() -&gt; TrafficLightMachine&lt;TrafficLightPhase.Green&gt;
-}</code></pre>
-          </div>
-        </div>
-      </div>
-      <div class="panel" role="tabpanel" id="panel-tour-guards" aria-labelledby="tab-tour-guards" hidden>
-        <p>A guarded event can land in more than one state, so it returns the combined <code>DoorLockState</code> enum instead of a single phase. Guards and <code>@entry</code> / <code>@exit</code> hooks are closures you supply in the runtime builder.</p>
-        <div class="tour-pair">
-          <div class="block">
-            <div class="ed-bar"><span class="title">door-lock.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/door-lock.urkel">View in Showcase</a></div>
-<pre><code class="urkel">## Keypad door lock with PIN and biometric entry.
+      <div class="panel" role="tabpanel" id="panel-door-lock" aria-labelledby="tab-door-lock" hidden>
+        <p>A guarded event can land in several states, so it returns an enum you switch on. Guards, actions and <code>@entry</code> / <code>@exit</code> hooks are closures you supply.</p>
+        <div class="pair">
+          <div class="block"><div class="bar">door-lock.urkel<a href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/door-lock.urkel">Source</a></div><pre tabindex="0"><code class="urkel">## Keypad door lock with PIN and biometric entry.
 ## Demonstrates: [guard] + [else] on same event, after() for auto-lock + alarm timeout,
 ##               output event for lock state stream (notify UI).
 machine DoorLock
@@ -672,339 +312,190 @@ machine DoorLock
   Alarmed -&gt; reset(adminCode: String)               -&gt; Locked
   Alarmed -&gt; after(5min)                            -&gt; Locked    # alarm auto-reset
 
-  * -&gt; disable -&gt; Disabled</code></pre>
-          </div>
-          <div class="block">
-            <div class="ed-bar"><span class="title">Generated Swift</span></div>
-<pre><code class="swift">// Generated for door-lock.urkel (bodies omitted)
-extension DoorLockMachine where Phase == DoorLockPhase.Locked {
-    /// Handles `enterPin` — pattern-match the result for each guard branch.
-    public consuming func enterPin(pin: String) -&gt; DoorLockState
+  * -&gt; disable -&gt; Disabled</code></pre></div>
+          <div class="block"><div class="bar">Generated Swift, bodies omitted</div><pre tabindex="0"><code class="swift">extension DoorLockMachine where Phase == DoorLockPhase.Locked {
+    /// Handles `enterPin`; switch over the result to see which guard matched.
+    public consuming func enterPin(pin: String) async throws -&gt; DoorLockState
 }
 
-public enum DoorLockState: ~Copyable {
+public enum DoorLockState: ~Copyable, Sendable {
     case locked(DoorLockMachine&lt;DoorLockPhase.Locked&gt;)
     case unlocked(DoorLockMachine&lt;DoorLockPhase.Unlocked&gt;)
     case alarmed(DoorLockMachine&lt;DoorLockPhase.Alarmed&gt;)
     case disabled(DoorLockMachine&lt;DoorLockPhase.Disabled&gt;)
-}
-
-// In DoorLockClientRuntime
-public typealias DisengageBoltAction = @Sendable () async -&gt; Void
-public typealias PinCorrectGuard = @Sendable () async -&gt; Bool</code></pre>
-          </div>
+}</code></pre></div>
         </div>
       </div>
-      <div class="panel" role="tabpanel" id="panel-tour-hierarchy" aria-labelledby="tab-tour-hierarchy" hidden>
-        <p>A compound state nests its phases, so <code>MediaPlayerPhase.Active.Playing</code> is a type of its own. Entering <code>Active</code> lands in its <code>init</code> child, and <code>Active.History</code> returns to the last child you were in.</p>
-        <div class="tour-pair">
-          <div class="block">
-            <div class="ed-bar"><span class="title">media-player.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/media-player.urkel">View in Showcase</a></div>
-<pre><code class="urkel">## Media player with compound (hierarchical) Active state and history.
-## Demonstrates: compound states, @history, @entry/@exit on sub-states,
-##               -&gt;&gt; in-place seek handler, -&gt;&gt; output progress stream,
-##               history pseudostate as transition target.
-machine MediaPlayer
-
+      <div class="panel" role="tabpanel" id="panel-player" aria-labelledby="tab-player" hidden>
+        <p>A compound state nests its phases, so <code>PlayerPhase.Active.Playing</code> is a type of its own. <code>fail</code>, <code>seek</code> and <code>stop</code> work in all of them. <code>reason</code> exists only while <code>Broken</code>.</p>
+        <div class="pair">
+          <div class="block"><div class="bar">player.urkel<a href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/player.urkel">Source</a></div><pre tabindex="0"><code class="urkel">## A media player: a compound state, a guard, state data and a timer.
+machine Player
 @states
-  init Idle
-  state Active @history {
+  init(url: URL) Idle
+  state Active {
     init Buffering
     state Playing
     state Paused
-
-    Buffering -&gt; bufferReady    -&gt; Playing
-    Playing   -&gt; pause          -&gt; Paused
-    Paused    -&gt; resume         -&gt; Playing
-    Playing   -&gt; bufferUnderrun -&gt; Buffering
+    Buffering -&gt; ready  -&gt; Playing
+    Playing   -&gt; pause  -&gt; Paused
+    Paused    -&gt; resume [allowed] -&gt; Playing
   }
-  state Error
+  state(reason: String) Broken
   final Stopped
-
-@entry Active.Playing / startPlayback
-@exit  Active.Playing / pausePlayback
-
+@entry Active / show
+@exit  Active / hide
 @transitions
-  Idle   -&gt; load(url: URL)        -&gt; Active
-  Active -&gt; stop                  -&gt; Idle
-  Active -&gt; error(e: Error)       -&gt; Error
-  Error  -&gt; retry                 -&gt; Active.History   # restore last sub-state
-  Error  -&gt; stop                  -&gt; Idle
-
-  Active -*&gt; progress(pct: Float)                     # output: playback position stream
-  Active -*&gt; seek(position: Double) / doSeek          # in-place: caller seeks, no re-entry
-
-  * -&gt; shutdown -&gt; Stopped
-
-@invariants
-  ## All three playback sub-states are reachable from init
-  reachable(Active.Playing)
-  reachable(Active.Paused)
-  reachable(Active.Buffering)
-  ## Error is always recoverable — retry restores the last active sub-state
-  reachable(Error -&gt; Active)
-  ## Error has a non-history exit too — stop clears back to Idle
-  reachable(Error -&gt; Idle)
-  ## Shutdown is always reachable
-  reachable(Stopped)
-  noDeadlock
-  allPathsReachFinal</code></pre>
-          </div>
-          <div class="block">
-            <div class="ed-bar"><span class="title">Generated Swift</span></div>
-<pre><code class="swift">// Generated for media-player.urkel (bodies omitted)
-public enum MediaPlayerPhase {
-    /// The initial phase.
-    public enum Idle {}
-    public enum Active {
-        public enum Buffering {}
-        public enum Playing {}
-        public enum Paused {}
-    }
-    public enum Error {}
-    /// A terminal phase — no further transitions.
-    public enum Stopped {}
+  Idle   -&gt; load  -&gt; Active
+  Active -&gt; fail(reason: String) -&gt; Broken
+  Broken -&gt; after(1s) -&gt; Idle
+  Active -*&gt; seek(to: Double) / seek
+  * -&gt; stop -&gt; Stopped</code></pre></div>
+          <div class="block"><div class="bar">Generated Swift, bodies omitted</div><pre tabindex="0"><code class="swift">extension PlayerMachine where Phase == PlayerPhase.Idle {
+    public consuming func load() async throws -&gt; PlayerMachine&lt;PlayerPhase.Active.Buffering&gt;
+    public var url: URL { get }
 }
 
-public enum MediaPlayerActiveState: ~Copyable {
-    case buffering(MediaPlayerMachine&lt;MediaPlayerPhase.Active.Buffering&gt;)
-    case playing(MediaPlayerMachine&lt;MediaPlayerPhase.Active.Playing&gt;)
-    case paused(MediaPlayerMachine&lt;MediaPlayerPhase.Active.Paused&gt;)
+extension PlayerMachine where Phase == PlayerPhase.Active.Playing {
+    public borrowing func seek(to: Double) async
+    public consuming func pause() async throws -&gt; PlayerMachine&lt;PlayerPhase.Active.Paused&gt;
+    public consuming func fail(reason: String) async throws -&gt; PlayerMachine&lt;PlayerPhase.Broken&gt;
+    public consuming func stop() async throws -&gt; PlayerMachine&lt;PlayerPhase.Stopped&gt;
 }
 
-extension MediaPlayerMachine where Phase == MediaPlayerPhase.Idle {
-    public consuming func load(url: URL) -&gt; MediaPlayerMachine&lt;MediaPlayerPhase.Active.Buffering&gt;
-}</code></pre>
-          </div>
+extension PlayerMachine where Phase == PlayerPhase.Broken {
+    public var reason: String { get }
+}</code></pre></div>
         </div>
       </div>
-      <div class="panel" role="tabpanel" id="panel-tour-client" aria-labelledby="tab-tour-client" hidden>
-        <p>Parameters on the <code>init</code> state become the parameters of the client's factory. The client is a swift-dependencies <code>DependencyKey</code>: tests and previews get <code>.noop</code>, and you provide <code>makeLive()</code> for the app, usually with <code>.fromRuntime(_:)</code>.</p>
-        <div class="tour-pair">
-          <div class="block">
-            <div class="ed-bar"><span class="title">folder-watch.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/folder-watch.urkel">View in Showcase</a></div>
-<pre><code class="urkel">## File-system watcher using the Stream Production Pattern.
-## Demonstrates: init(params) on init state, @entry/@exit for stream lifecycle
-##               (replaces the old @continuation), output event as stream declaration.
-## This is the canonical v2 replacement for the FolderWatch example that originally
-## needed @continuation. The stream is started in @entry and stopped in @exit.
-## Events flow out via "-*&gt; directoryEvent(event: FSEvent)" — no @continuation needed.
-machine FolderWatch
+      <div class="panel" role="tabpanel" id="panel-traffic-light" aria-labelledby="tab-traffic-light" hidden>
+        <p>Start the timer when you enter <code>Red</code>. <code>onFire</code> tells you the time is up, and <code>toGreen()</code> makes the move. Leaving any other way cancels it.</p>
+        <div class="pair">
+          <div class="block"><div class="bar">traffic-light.urkel<a href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/traffic-light.urkel">Source</a></div><pre tabindex="0"><code class="urkel">## Classic timer-driven state machine.
+## Demonstrates: after() timer, cyclic transitions, wildcard emergency stop.
+machine TrafficLight
 
 @states
-  init(directory: URL, debounceMs: Int) Idle
-  state Watching
-  state Error
-  final Stopped
-
-@entry Watching / startFSStream
-@exit  Watching / stopFSStream
+  init Red
+  state Green
+  state Yellow
+  final Emergency
 
 @transitions
-  Idle     -&gt; start                                 -&gt; Watching
-  Watching -*&gt; directoryEvent(event: FSEvent)       # output: stream of FS events
-  Watching -&gt; watchError(error: Error)              -&gt; Error
-  Error    -&gt; retry                                 -&gt; Watching
-  Error    -&gt; after(10s)                            -&gt; Watching   # auto-retry back-off
+  Red    -&gt; after(30s) -&gt; Green
+  Green  -&gt; after(25s) -&gt; Yellow
+  Yellow -&gt; after(5s)  -&gt; Red
+  *      -&gt; emergency  -&gt; Emergency</code></pre></div>
+          <div class="block"><div class="bar">Generated Swift, bodies omitted</div><pre tabindex="0"><code class="swift">extension TrafficLightMachine where Phase == TrafficLightPhase.Red {
+    /// Starts the 30-second timer of `Red`. Call it after entering this phase.
+    public consuming func startTimer(
+        onFire: @escaping @Sendable () async -&gt; Void
+    ) -&gt; TrafficLightMachine&lt;TrafficLightPhase.Red&gt;
 
-  Watching -&gt; stop -&gt; Stopped</code></pre>
-          </div>
-          <div class="block">
-            <div class="ed-bar"><span class="title">Generated Swift</span></div>
-<pre><code class="swift">// Generated for folder-watch.urkel (excerpt)
-@DependencyClient
-public struct FolderWatchClient: Sendable {
-    public var makeObserver: @Sendable (URL, Int) -&gt; FolderWatchMachine&lt;FolderWatchPhase.Idle&gt;
-}
+    /// Performs the timed transition `Red → Green`, once `startTimer(onFire:)` fired.
+    public consuming func toGreen() async throws -&gt; TrafficLightMachine&lt;TrafficLightPhase.Green&gt;
 
-extension FolderWatchClient: DependencyKey {
-    public static var testValue:    Self { .noop }
-    public static var previewValue: Self { .noop }
-    public static var liveValue:    Self { .makeLive() }
-}
-
-extension DependencyValues {
-    public var folderWatch: FolderWatchClient { get set }
-}</code></pre>
-          </div>
+    public consuming func emergency() async throws -&gt; TrafficLightMachine&lt;TrafficLightPhase.Emergency&gt;
+}</code></pre></div>
         </div>
       </div>
-      <div class="panel" role="tabpanel" id="panel-tour-always" aria-labelledby="tab-tour-always" hidden>
-        <p>An <code>always</code> transition fires without an event. Its guards are checked by <code>autoTransition()</code>, which you call right after entering the phase; with guards, it returns the combined <code>RunnerState</code>.</p>
-        <div class="tour-pair">
-          <div class="block">
-            <div class="ed-bar"><span class="title">runner.urkel</span><a class="src" href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/runner.urkel">View in Showcase</a></div>
-<pre><code class="urkel">## 2D endless-runner character animation (inspired by Apple GameplayKit guide).
-## Demonstrates: @entry for animation/sound, always for gravity-based
-##               automatic transition (upward speed reaches zero -&gt; Falling),
-##               -&gt;&gt; always / action for per-frame position update.
-machine Runner
+  </div>
+</section>
 
-@states
-  init Running
-  state Jumping
-  state Falling
-  final Crashed
-
-@entry Running / loopRunAnimation
-@entry Jumping / playJumpSound, startJumpAnimation
-@entry Falling / startFallAnimation
-@exit  Falling / playLandingSound, playLandingAnimation
-
-@transitions
-  Running -&gt; jump              -&gt; Jumping
-  Running -&gt; runOffLedge       -&gt; Falling
-
-  ## Per-frame: move character upward, decelerating with gravity
-  Jumping -*&gt; always           / applyGravityUp
-
-  ## Automatic: when upward velocity reaches zero, start falling
-  Jumping -&gt; always [upwardVelocityZero] -&gt; Falling
-
-  ## Per-frame: move character downward
-  Falling -*&gt; always           / applyGravityDown
-
-  ## Automatic: when character touches ground, return to Running
-  Falling -&gt; always [touchingGround]     -&gt; Running
-
-  Running -&gt; hitObstacle       -&gt; Crashed
-  Falling -&gt; hitObstacle       -&gt; Crashed</code></pre>
-          </div>
-          <div class="block">
-            <div class="ed-bar"><span class="title">Generated Swift</span></div>
-<pre><code class="swift">// Generated for runner.urkel (bodies omitted)
-extension RunnerMachine where Phase == RunnerPhase.Jumping {
-    /// Evaluates `always` guards and transitions automatically.
-    public consuming func autoTransition() -&gt; RunnerState
-}
-
-extension RunnerMachine where Phase == RunnerPhase.Falling {
-    public consuming func hitObstacle() -&gt; RunnerMachine&lt;RunnerPhase.Crashed&gt;
-
-    /// Evaluates `always` guards and transitions automatically.
-    public consuming func autoTransition() -&gt; RunnerState
-}</code></pre>
-          </div>
-        </div>
+<section class="sun" id="fit">
+  <div class="wrap">
+    <h2>Sometimes an enum is fine.</h2>
+    <div class="two">
+      <div>
+        <h3>Use Urkel when</h3>
+        <ul>
+          <li>the flow has more than three or four states and will grow</li>
+          <li>transitions are async, and state can change between the check and the work</li>
+          <li>you want the compiler to enforce the rules instead of a reviewer</li>
+        </ul>
+      </div>
+      <div>
+        <h3>Keep the enum when</h3>
+        <ul>
+          <li>the machine is trivial: on, off, done</li>
+          <li>you store many machines in an array. Urkel's are move-only, so you can't</li>
+          <li>your team isn't comfortable with <code>~Copyable</code> and <code>consuming</code> yet</li>
+        </ul>
       </div>
     </div>
   </div>
 </section>
 
-<section id="numbers">
+<section class="red" id="limits">
   <div class="wrap">
-    <h2>Compiling a machine costs about a millisecond.</h2>
-    <p class="lead">The plugin runs on every build, so the compiler is benchmarked with <a href="https://github.com/ordo-one/package-benchmark">package-benchmark</a> on the showcase machines and on a synthetic 200-state machine.</p>
-    <div class="stats">
-      <div class="stat"><b>1.2 ms</b><span>per showcase machine to parse, validate and emit (28 ms for all 24)</span></div>
-      <div class="stat"><b>0.76 s</b><span>to emit a 200-state, 1,000-transition machine, down from 260 s</span></div>
-      <div class="stat"><b>3.5×</b><span>faster end to end on the showcase than 0.3.0</span></div>
-      <div class="stat"><b>70%</b><span>of emission is SwiftParser proving the output is valid Swift</span></div>
-    </div>
-    <p class="small">p50 wall clock, release build, Apple silicon. Method and full table in <a href="https://github.com/mackoj/urkel/blob/main/docs/performance.md">docs/performance.md</a>.</p>
-  </div>
-</section>
-
-<section id="roadmap">
-  <div class="wrap">
-    <h2>What's ready, and where it's going.</h2>
-    <p class="lead">Not every feature is equally mature. Here is where each one stands today.</p>
-    <div class="road">
-      <div class="stable">
-        <h3>Stable</h3>
+    <h2>What doesn't work yet.</h2>
+    <div class="two">
+      <div>
+        <h3>Parsed, but not generated</h3>
         <ul>
-          <li>Typestate machines<span>States as type parameters, <code>consuming</code> transitions</span></li>
-          <li>Noncopyable machines<span>Every generated machine is <code>~Copyable</code></span></li>
-          <li><code>@Sendable</code> transitions<span>Swift 6 strict concurrency</span></li>
-          <li>Bring your own types<span>Context and payloads are yours</span></li>
-          <li>Build and command plugins<span>Generated per build, or checked in</span></li>
+          <li>Output events: <code>-*&gt; changed(file: URL)</code> with no action</li>
+          <li><code>@parallel</code> regions</li>
+          <li>Event payloads in action closures</li>
+          <li>More than one timer in the same state, and guards on timers</li>
         </ul>
       </div>
-      <div class="works">
-        <h3>Works, with limits</h3>
+      <div>
+        <h3>Rejected by the validator</h3>
         <ul>
-          <li><code>@import</code> sub-machines and <code>=&gt; Sub.init</code><span>Sub-machine state is carried; lifecycle orchestration is limited</span></li>
-          <li><code>@on Sub::State</code> reactions<span>Emitted on the combined state enum</span></li>
-          <li>Mustache templates<span>Kotlin bundled, or bring your own</span></li>
-          <li><code>~Escapable</code><span>Context-threaded mode only</span></li>
+          <li>History: <code>-&gt; Active.History</code></li>
+          <li>Dotted references to a child state of a sub-machine</li>
+          <li>Six example machines wait on these in <a href="https://github.com/mackoj/urkel/tree/main/Examples/Showcase/Planned">Planned/</a></li>
         </ul>
       </div>
-      <div class="planned">
-        <h3>Planned</h3>
-        <ul>
-          <li>Fork operator and orchestration<span>Manage the lifecycle of several sub-machines from the parent</span></li>
-          <li>SE-0432, noncopyable <code>switch</code><span>Design is compatible; adoption pending</span></li>
-          <li>SE-0430, <code>sending</code> parameters<span>Move semantics prepared; explicit adoption pending</span></li>
-        </ul>
-      </div>
-    </div>
-    <div class="limits">
-      <h3>Limits by design</h3>
-      <ul>
-        <li><strong>No “maybe” transitions.</strong> A transition either exists in a state or it doesn't. When the outcome depends on data, pass it as the event payload, or use a guard with an <code>[else]</code> branch.</li>
-        <li><strong>You can't forget a machine.</strong> A machine you never move forward is a value the compiler will point at. If you start a watcher, you should feel uncomfortable not stopping it.</li>
-        <li><strong>One mode per machine.</strong> Choose context-threaded (<code>machine Checkout: CheckoutContext</code>) or context-free (<code>machine Toggle</code>); they don't mix within one machine.</li>
-      </ul>
-      <p class="small">Decisions and the roadmap are tracked as user stories in <a href="https://github.com/mackoj/urkel/blob/main/userstories/README.md">userstories/</a>.</p>
     </div>
   </div>
 </section>
 
-<section id="install">
+<section class="install" id="install">
   <div class="wrap">
-    <h2>Add the package, attach the plugin.</h2>
-    <div class="install-grid">
-      <div class="block wide">
-          <div class="ed-bar"><span class="title">Package.swift</span><button class="copy" data-copy="install-package">Copy</button></div>
-<pre id="install-package"><code class="swift">dependencies: [
-    .package(url: "https://github.com/mackoj/urkel.git", from: "0.3.0"),
-    .package(url: "https://github.com/pointfreeco/swift-dependencies", from: "1.9.0"),
+    <h2>One package. One plugin.</h2>
+    <div class="block"><div class="bar">Package.swift<button data-copy="install-package">Copy</button></div>
+<pre id="install-package" tabindex="0"><code class="swift">dependencies: [
+    .package(url: "https://github.com/mackoj/urkel-plugin.git", from: "0.4.0"),
 ],
 targets: [
     .target(
         name: "MyApp",
-        dependencies: [.product(name: "Dependencies", package: "swift-dependencies")],
-        plugins: [.plugin(name: "UrkelPlugin", package: "urkel")]
+        plugins: [.plugin(name: "UrkelPlugin", package: "urkel-plugin")]
     ),
-]</code></pre>
-        </div>
-        <div class="block">
-          <div class="ed-bar"><span class="title">Terminal</span><button class="copy" data-copy="install-cli">Copy</button></div>
-<pre id="install-cli"><code class="shell">swift run UrkelCLI validate Sources/Checkout/Checkout.urkel
-swift run UrkelCLI paths Sources/Checkout/Checkout.urkel
-swift run UrkelCLI visualize Sources/Checkout/Checkout.urkel
-swift run UrkelCLI watch ./Sources --output ./Generated</code></pre>
-        </div>
-      <ul>
-        <li>Swift 6.2 tools (Xcode 26 or later), macOS 13 or later.</li>
-        <li>Drop <code>.urkel</code> files anywhere in the target and build. There is no separate “run plugin” step.</li>
-        <li>The generated client imports <code>Dependencies</code>, so the target depends on swift-dependencies too.</li>
-        <li>Want the output checked in? Run <code>swift package plugin --allow-writing-to-package-directory urkel-generate</code>.</li>
-        <li>Change output paths, imports or the template per directory with <code>urkel-config.json</code>.</li>
-        <li>Only need the compiler? Depend on <code>UrkelParser</code>, <code>UrkelValidation</code> or <code>UrkelEmitterSwift</code>.</li>
-        <li style="list-style:none;margin-top:22px"><a class="btn solid" href="https://github.com/mackoj/urkel#readme">Read the README</a></li>
-      </ul>
-    </div>
+]</code></pre></div>
+    <ul>
+      <li>Drop a <code>.urkel</code> file in the target and build. Needs Swift 6.2 (Xcode 26) on macOS 13 or Linux.</li>
+      <li>Prefer to build the generator from source? Use <code>mackoj/urkel</code> instead.</li>
+      <li>No plugin allowed? Generate once with the command line and commit the Swift.</li>
+      <li>Using swift-dependencies? Set <code>"dependencyClient": true</code> and get <code>@Dependency(\.checkout)</code>.</li>
+    </ul>
   </div>
 </section>
 
-<section class="credits">
+<section class="ink" id="repos">
   <div class="wrap">
-    <h2>Standing on shoulders.</h2>
-    <p>State-as-types comes from Alex Ozun's writing on <a href="https://swiftology.io/articles/making-illegal-states-unrepresentable/">making illegal states unrepresentable</a> and the <a href="https://swiftology.io/articles/typestate/">typestate pattern in Swift</a>. The approach to isolation, dependency injection and crossing async boundaries owes a great deal to <a href="https://www.pointfree.co/">Point-Free</a> and Matt Massicotte's <a href="https://www.massicotte.org/intro-to-isolation/">Intro to Isolation</a>.</p>
+    <h2>Take only what you need.</h2>
+    <div class="repos">
+      <a href="https://github.com/mackoj/urkel"><b>urkel</b><span>The language and the compiler.</span></a>
+      <a href="https://github.com/mackoj/urkel-plugin"><b>urkel-plugin</b><span>The build plugin with a prebuilt generator. Start here.</span></a>
+      <a href="https://github.com/mackoj/urkel-tools"><b>urkel-tools</b><span>The language server, and a visualizer that turns a machine into an interactive graph.</span></a>
+      <a href="https://github.com/mackoj/urkel-vscode-lang"><b>urkel-vscode-lang</b><span>Highlighting, diagnostics and completion in VS Code.</span></a>
+    </div>
   </div>
 </section>
 </main>
 
 <footer>
   <div class="wrap">
-    <span>Urkel, by <a href="https://github.com/mackoj">mackoj</a></span>
-    <a href="https://github.com/mackoj/urkel">GitHub</a>
-    <a href="https://github.com/mackoj/urkel/releases">Releases</a>
-    <a href="https://github.com/mackoj/urkel/blob/main/userstories/grammar.ebnf">Grammar</a>
-    <a href="https://github.com/mackoj/urkel/blob/main/Sources/Urkel/Urkel.docc/Language-Spec.md">Language spec</a>
-    <a href="https://github.com/mackoj/urkel/blob/main/docs/performance.md">Performance</a>
-    <a href="https://github.com/mackoj/urkel/blob/main/docs/architecture-rules.md">Architecture rules</a>
+    <p>Urkel is by <a href="https://github.com/mackoj">mackoj</a>. States as types come from Alex Ozun's writing on <a href="https://swiftology.io/articles/making-illegal-states-unrepresentable/">illegal states</a> and <a href="https://swiftology.io/articles/typestate/">typestate</a>. The approach to isolation and dependency injection owes a great deal to <a href="https://www.pointfree.co/">Point-Free</a> and Matt Massicotte's <a href="https://www.massicotte.org/intro-to-isolation/">Intro to Isolation</a>.</p>
+    <nav aria-label="Footer">
+      <a href="https://github.com/mackoj/urkel/releases">Releases</a>
+      <a href="https://github.com/mackoj/urkel/blob/main/userstories/grammar.ebnf">Grammar</a>
+      <a href="https://github.com/mackoj/urkel/blob/main/Sources/Urkel/Urkel.docc/Language-Spec.md">Language spec</a>
+      <a href="https://github.com/mackoj/urkel/tree/main/Examples/Showcase">Examples</a>
+      <a href="https://github.com/mackoj/urkel/blob/main/docs/performance.md">Performance</a>
+    </nav>
   </div>
 </footer>
 
@@ -1054,6 +545,8 @@ const machine = {
 };
 const transcript = document.getElementById("transcript");
 const statusEl = document.getElementById("status");
+const hero = document.getElementById("hero");
+const verdict = document.getElementById("verdict");
 const holding = document.getElementById("holding");
 const reuseButton = document.querySelector('[data-call="reuse"]');
 let state;
@@ -1111,7 +604,10 @@ function render() {
   transcript.scrollTop = transcript.scrollHeight;
 
   statusEl.textContent = state.errors ? `Build Failed: ${state.errors} error${state.errors > 1 ? "s" : ""}` : "Build Succeeded";
+  const failed = state.lines.length > 0 && ["diag", "note"].includes(state.lines.at(-1).kind);
   statusEl.classList.toggle("failed", state.errors > 0);
+  hero.classList.toggle("failed", failed);
+  verdict.textContent = failed ? "This doesn’t." : "This compiles.";
   holding.innerHTML = `Try to break it. You hold <code>${state.name}: CheckoutMachine&lt;CheckoutPhase.${state.phase}&gt;</code>`;
   reuseButton.disabled = !state.consumed;
   reuseButton.textContent = state.consumed ? `reuse ${state.consumed.name}` : "reuse an old value";
