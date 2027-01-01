@@ -31,6 +31,8 @@ summarised at the bottom of this file.
 | `Planned/elevator.urkel` | Elevator | Compound state, `@history`, `after()` auto-close |
 | `checkout.urkel` | Checkout | The README's example: context threading, `@snapshot`, `@observable` |
 | `subscription.urkel` | Subscription | `@pure`, state data, `*` |
+| `session.urkel` | Session | Data and timers in nested states, guards on a timer, `@history`, `@snapshot`, `@observable` |
+| `network-request.urkel` | NetworkRequest | `@history`, guards on a timer, state data, four final states |
 | `reader.urkel` | Reader | Transitions to and from nested states, hooks on them, `@history`, `@snapshot` |
 | `call.urkel` | Call | `@pure` with a compound state, `@snapshot` |
 | `Planned/checkout.urkel` | Checkout | Sequential wizard, guards, `final` with output, progress output |
@@ -53,7 +55,9 @@ summarised at the bottom of this file.
 | `init(params) State` | `folder-watch`, `price-ticker`, `ble-peripheral` |
 | `state Name(params)` (state-carried data) | `data-fetch` GAP |
 | `final Name(params)` | `data-fetch`, `checkout`, `vending-machine` |
-| `state Name @history` | `reader` |
+| `state Name @history` | `reader`, `session`, `network-request` |
+| `state(params) Name { }`, data and timers inside | `session` |
+| `after(…) [guard]` | `session`, `network-request` |
 | `@entry` / `@exit` | `door-lock`, `counter`, `folder-watch`, `runner`, `enemy-ai`, ... |
 | `[guard]` | `door-lock`, `auth`, `checkout`, `ble-scale` |
 | `-*>` in-place handler | `counter`, `folder-watch`, `media-player`, `runner`, `enemy-ai` |

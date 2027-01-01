@@ -480,4 +480,85 @@ struct ShowcaseTests {
         try await restored.resume()
         #expect(restored.snapshot.state == .searching)
     }
+
+    // MARK: - Data and timers in nested states
+
+    /// `user` belongs to the parent and is kept; `page` belongs to one child and is remembered.
+    @Test func nestedStatesCarryTheirParentsDataAndTheirOwn() async throws {
+        let client = SessionClient()
+        var session = SessionState(client.start())
+        try await session.signIn(user: "ada")
+        #expect(session.snapshot.state == .active(user: "ada"))
+        try await session.read(page: 7)
+        #expect(session.snapshot.state == .reading(user: "ada", page: 7))
+
+        try await session.lock()
+        #expect(session.snapshot.state == .locked(user: "ada"))
+        var restored = client.restore(try saved(session.snapshot))
+        try await restored.unlock()
+        #expect(restored.snapshot.state == .reading(user: "ada", page: 7))
+    }
+
+    @Test(arguments: [(true, SessionSnapshot.State.reading(user: "ada", page: 7)), (false, .locked(user: "ada"))])
+    func guardsChooseWhereATimerLeads(isPlaying: Bool, state: SessionSnapshot.State) async throws {
+        var effects = SessionEffects()
+        effects.isPlaying = { isPlaying }
+        var session = SessionClient(effects: effects)
+            .restore(SessionSnapshot(state: .dimmed(user: "ada", page: 7)))
+        try await session.timerFired()
+        #expect(session.snapshot.state == state)
+    }
+
+    /// The child's timer stops with the child. The parent's runs on inside it, and stops when the machine leaves it.
+    @Test(.timeLimit(.minutes(1))) func theParentsTimerOutlivesItsChildren() async throws {
+        let log = Log()
+        let (fired, continuation) = AsyncStream<Void>.makeStream()
+        var session = SessionState(SessionClient().start())
+        try await session.signIn(user: "ada")
+        session.startSignedInTimer {
+            await log.add("parent")
+            continuation.finish()
+        }
+        try await session.read(page: 1)
+        session.startTimer { await log.add("child") }
+        try await session.close()
+        for await _ in fired {}
+        #expect(await log.items == ["parent"])
+        try await session.toExpired()
+        #expect(session.snapshot.state == .expired)
+    }
+
+    @Test(.timeLimit(.minutes(1))) func leavingTheParentStopsItsTimer() async throws {
+        let log = Log()
+        var session = SessionState(SessionClient().start())
+        try await session.signIn(user: "ada")
+        session.startSignedInTimer { await log.add("parent") }
+        try await session.lock()
+        try await Task.sleep(for: .milliseconds(700))
+        #expect(await log.items.isEmpty)
+        #expect(session.snapshot.state == .locked(user: "ada"))
+    }
+
+    // MARK: - Machines that were planned
+
+    /// The download is interrupted while decoding, and picks up there.
+    @Test func aNetworkRequestResumesWhereItWasInterrupted() async throws {
+        var effects = NetworkRequestEffects()
+        effects.shouldRetry = { _ in true }
+        let client = NetworkRequestClient(context: { _, _ in RequestContext() }, effects: effects)
+        var request = NetworkRequestState(client.start(url: URL(fileURLWithPath: "/a"), maxRetries: 3))
+        try await request.start(attempt: 1)
+        try await request.timeout()
+        try await request.timerFired()
+        try await request.connected(response: HTTPResponse())
+        try await request.dataReady()
+        try await request.chunkParsed()
+
+        try await request.disconnected()
+        try await request.reconnected()
+        try await request.decoded()
+        try await request.valid(data: Data([1]))
+        let data = request.withSuccess { $0.data }
+        #expect(data == Data([1]))
+    }
 }

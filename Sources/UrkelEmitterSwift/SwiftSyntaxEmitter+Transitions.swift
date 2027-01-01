@@ -41,7 +41,7 @@ extension SwiftSyntaxEmitter {
         let childCase = stateCaseName(for: child.name)
         return Origin(
             phase: phasePath(for: path, in: file), name: path, hookNames: [path, child.name],
-            parent: compound.name, params: [], receiver: receiver, wrap: { ".\(caseName)(\(inner).\(childCase)(\($0)))" })
+            parent: compound.name, params: child.params, receiver: receiver, wrap: { ".\(caseName)(\(inner).\(childCase)(\($0)))" })
     }
 
     // MARK: - Destinations
@@ -75,13 +75,21 @@ extension SwiftSyntaxEmitter {
         var params: [Parameter] = []
         var actions: [String] = []
         var fork: ForkClause?
+        /// Data of the destination that the machine remembered, in scope under its own name.
+        var restored: [Parameter] = []
     }
 
     /// Destination data that neither the event nor the source phase provides. The method takes it as extra parameters,
     /// so a phase never starts without its data.
     func missingParams(_ move: Move, from origin: Origin, in file: EmitPlan) -> [Parameter] {
-        (destination(move.destination, in: file)?.params ?? []).filter { param in
-            !move.params.contains { $0.label == param.label }
+        let (property, moves) = resolved(move, from: origin, in: file)
+        if property != nil {
+            return moves.reduce(into: []) { result, next in
+                for param in missingParams(next.move, from: origin, in: file) where !result.contains(param) { result.append(param) }
+            }
+        }
+        return moves.flatMap { destination($0.move.destination, in: file)?.params ?? [] }.filter { param in
+            !move.params.contains { $0.label == param.label } && !move.restored.contains(param)
                 && !origin.params.contains { $0.label == param.label && $0.typeExpr == param.typeExpr }
         }
     }
@@ -117,13 +125,37 @@ extension SwiftSyntaxEmitter {
         guard let compound = file.historyStates.first(where: { move.destination == "\($0.name).History" }) else {
             return (nil, [("", move)])
         }
-        func entering(_ name: String) -> Move {
-            Move(destination: name, effect: move.effect, params: move.params, actions: move.actions, fork: move.fork)
+        func entering(_ name: String, restored: [Parameter] = []) -> Move {
+            Move(
+                destination: name, effect: move.effect, params: move.params, actions: move.actions, fork: move.fork,
+                restored: restored)
         }
         if origin.parent == compound.name { return (nil, [("", entering(origin.name))]) }
-        return (historyProperty(compound), compound.children.map {
-            (stateCaseName(for: $0.name), entering("\(compound.name).\($0.name)"))
+        return (historyProperty(compound), compound.children.map { child in
+            let data = ownData(of: child, in: compound)
+            // The event's own value wins over the remembered one.
+            let isReplaced = data.map { param in move.params.contains { $0.label == param.label } }
+            let bindings = zip(data, isReplaced).map { $1 ? "_" : "let \($0.label)" }.joined(separator: ", ")
+            return (
+                "\(stateCaseName(for: child.name))\(isReplaced.contains(false) ? "(\(bindings))" : "")",
+                entering("\(compound.name).\(child.name)", restored: zip(data, isReplaced).filter { !$1 }.map(\.0)))
         })
+    }
+
+    /// What a child carries besides the data of its parent.
+    func ownData(of child: SimpleStateDecl, in compound: CompoundStateDecl) -> [Parameter] {
+        child.params.filter { !compound.params.contains($0) }
+    }
+
+    func historyCase(_ child: SimpleStateDecl, of compound: CompoundStateDecl) -> String {
+        let data = ownData(of: child, in: compound)
+        return "    case \(stateCaseName(for: child.name))\(data.isEmpty ? "" : "(\(parameterList(data)))")"
+    }
+
+    func historyConformances(_ compound: CompoundStateDecl, in file: EmitPlan) -> String {
+        guard file.hasSnapshot else { return "Sendable" }
+        let hasData = compound.children.contains { !ownData(of: $0, in: compound).isEmpty }
+        return hasData ? "Codable, Equatable, Sendable" : "String, Codable, Sendable"
     }
 
     /// The phase that `move` enters, or nil when only the machine knows.
@@ -166,7 +198,7 @@ extension SwiftSyntaxEmitter {
 
         // Data the next phase keeps from this one, read before the machine is taken apart.
         for param in dest.params
-        where !missing.contains(param.label) && !move.params.contains(where: { $0.label == param.label }) {
+        where !missing.contains(param.label) && !move.restored.contains(param) && !move.params.contains(where: { $0.label == param.label }) {
             lines.append("\(pad)let \(param.label) = \(origin.dataReceiver)\(param.label)")
         }
         // First, because it may throw: then nothing has happened, and the timer still runs.
@@ -174,8 +206,11 @@ extension SwiftSyntaxEmitter {
             let arguments = ((hasContext ? ["\(this)_context"] : []) + move.params.map(\.label)).joined(separator: ", ")
             lines.append("\(pad)\(hasContext ? "let _next = " : "")try await \(this)_effects.\(effect)(\(arguments))")
         }
-        if file.timerStateNames.contains(origin.name) {
+        if let own = origin.hookNames.last, file.timerStateNames.contains(own) {
             lines.append("\(pad)\(this)_timer?.cancel()")
+        }
+        if let parent = origin.parent, !staysInParent, file.timerStateNames.contains(parent) {
+            lines.append("\(pad)\(this)_\(timerName(of: parent))?.cancel()")
         }
         for action in exited.flatMap({ file.exitActions[$0] ?? [] }) {
             lines.append("\(pad)\(actionCall(action, context: hasContext ? "\(this)_context" : nil, receiver: this, in: file))")
@@ -190,8 +225,12 @@ extension SwiftSyntaxEmitter {
             lines.append("\(pad)\(actionCall(action, context: context, receiver: this, in: file))")
         }
 
-        let arguments = constructionArguments(
+        var arguments = constructionArguments(
             context: context, origin: origin, destination: dest, forked: move.fork?.machine, receiver: this, in: file)
+        // The parent's timer runs on while the machine moves inside it.
+        if let parent = origin.parent, staysInParent, file.timerStateNames.contains(parent) {
+            arguments.append("_\(timerName(of: parent)): \(this)_\(timerName(of: parent))")
+        }
         let machine = """
             \(machineType(dest, in: file))(
             \(arguments.map { "\(pad)    \($0)" }.joined(separator: ",\n"))
@@ -216,8 +255,13 @@ extension SwiftSyntaxEmitter {
         }
         for compound in file.historyStates {
             let property = "_\(historyProperty(compound))"
-            let last = origin.parent == compound.name ? origin.name.split(separator: ".").last.map(String.init) : nil
-            arguments.append("\(property): \(last.map { ".\(stateCaseName(for: $0))" } ?? "\(receiver)\(property)")")
+            guard let child = compound.children.first(where: { origin.name == "\(compound.name).\($0.name)" }) else {
+                arguments.append("\(property): \(receiver)\(property)")
+                continue
+            }
+            let data = ownData(of: child, in: compound).map { "\($0.label): \(origin.dataReceiver)\($0.label)" }
+            arguments.append(
+                "\(property): .\(stateCaseName(for: child.name))\(data.isEmpty ? "" : "(\(data.joined(separator: ", ")))")")
         }
         arguments.append("_effects: \(receiver)_effects")
         for machine in file.subMachineImports.map(\.name) {
@@ -231,7 +275,7 @@ extension SwiftSyntaxEmitter {
     /// `.loaded(data: data)`, or `.none` for a state without data.
     func stateDataValue(_ state: String, params: [Parameter]) -> String {
         guard !params.isEmpty else { return ".none" }
-        return ".\(stateCaseName(for: state))(\(params.map { "\($0.label): \($0.label)" }.joined(separator: ", ")))"
+        return ".\(stateDataCaseName(for: state))(\(params.map { "\($0.label): \($0.label)" }.joined(separator: ", ")))"
     }
 
     func parameterList(_ params: [Parameter]) -> String {
@@ -311,9 +355,7 @@ extension SwiftSyntaxEmitter {
                 doc: ["Evaluates the `always` transitions of `\(origin.name)`. Call it after entering this phase."],
                 inPlace: always.filter { $0.arrow == .`internal` }.flatMap { $0.action?.actions ?? [] }, in: file))
         }
-        if file.timerStateNames.contains(origin.name) {
-            methods.append(contentsOf: timerMethods(transitions, from: origin, in: file))
-        }
+        methods.append(contentsOf: timerMethods(transitions, from: origin, in: file))
         return methods
     }
 
@@ -389,49 +431,69 @@ extension SwiftSyntaxEmitter {
 
     // MARK: - Timers (US-5.10)
 
+    /// A timer that runs in a phase: its own, or the one of the compound state around it.
+    private struct PhaseTimer {
+        /// The state that the timer belongs to.
+        let owner: String
+        /// `timer`, or `activeTimer` for the one of `Active`.
+        let name: String
+        let duration: Duration
+        /// What moves the machine once the time is up: `toIdle()`, or `timerFired()` when guards choose.
+        let moves: [(method: String, group: [TransitionStmt])]
+
+        var start: String { "start\(typeName(from: name))" }
+    }
+
+    /// `activeTimer`, for the compound state `Active`.
+    func timerName(of compound: String) -> String { "\(stateCaseName(for: compound))Timer" }
+
+    private func timers(_ transitions: [TransitionStmt], of origin: Origin, in file: EmitPlan) -> [PhaseTimer] {
+        guard !file.timerStateNames.isEmpty else { return [] }
+        func timer(owner: String, name: String, _ isOwned: (String) -> Bool) -> PhaseTimer? {
+            let timed = transitions.filter {
+                guard case .timer = $0.event, $0.arrow == .standard, $0.destination != nil, case .state(let ref) = $0.source
+                else { return false }
+                return isOwned(ref.name)
+            }
+            guard let first = timed.first, case .timer(let timer) = first.event else { return nil }
+            let moves = first.guard == nil
+                ? [(method: "to\(typeName(from: first.destination?.name ?? ""))", group: [first])]
+                : [(method: "\(name)Fired", group: timed)]
+            return PhaseTimer(owner: owner, name: name, duration: timer.duration, moves: moves)
+        }
+        let own = timer(owner: origin.name, name: "timer") { $0 != origin.parent }
+        let parents = origin.parent.flatMap { parent in
+            timer(owner: parent, name: timerName(of: parent)) { $0 == parent }
+        }
+        return [own, parents].compactMap { $0 }
+    }
+
     private func timerMethods(_ transitions: [TransitionStmt], from origin: Origin, in file: EmitPlan) -> [String] {
         var methods: [String] = []
         var seen = Set<String>()
-        for transition in transitions where transition.arrow == .standard {
-            guard case .timer(let timer) = transition.event, let destination = transition.destination?.name,
-                seen.insert(destination).inserted
-            else { continue }
-            if methods.isEmpty {
-                let seconds = timer.duration.seconds
-                let literal = seconds == seconds.rounded() ? "\(Int(seconds))" : "\(seconds)"
-                methods.append("""
-                        /// Starts the \(literal)-second timer of `\(origin.name)`. Call it after entering this phase.
-                        ///
-                        /// `onFire` runs when the time is up: whoever owns the machine then performs the timed
-                        /// transition. Keep the machine this returns: leaving the phase or dropping the machine cancels
-                        /// the timer.
-                        public consuming func startTimer(
-                            onFire: @escaping @Sendable () async -> Void
-                        ) -> \(machineType(origin, in: file)) {
-                            _timer = \(timerTypeName(for: file))(after: .seconds(\(literal)), onFire: onFire)
-                            return self
-                        }
-                    """)
-            }
-            let timed = Move(
-                destination: destination, effect: file.effectName(for: transition),
-                actions: transition.action?.actions ?? [], fork: transition.fork)
-            let known = knownDestination(timed, from: origin, in: file)
-            let result = known.map { machineType($0, in: file) } ?? stateEnumTypeName(for: file.machineName)
-            let body: [String]
-            if known != nil {
-                guard let (statements, _, machine) = move(timed, from: origin, indent: 8, in: file) else { continue }
-                body = statements + ["        return \(machine)"]
-            } else {
-                body = performing(timed, from: origin, indent: 8, in: file) { "return \($0)" }
-            }
-            let list = parameterList(signature([timed], params: [], from: origin, in: file))
+        for timer in timers(transitions, of: origin, in: file) {
+            let seconds = timer.duration.seconds
+            let literal = seconds == seconds.rounded() ? "\(Int(seconds))" : "\(seconds)"
             methods.append("""
-                    /// Performs the timed transition `\(origin.name) → \(destination)`, once `startTimer(onFire:)` fired.
-                    public consuming func to\(typeName(from: destination))(\(list)) async throws -> \(result) {
-                \(body.joined(separator: "\n"))
+                    /// Starts the \(literal)-second timer of `\(timer.owner)`. Call it after entering \(timer.owner == origin.name ? "this phase" : "`\(timer.owner)`").
+                    ///
+                    /// `onFire` runs when the time is up: whoever owns the machine then performs the timed
+                    /// transition. Keep the machine this returns: leaving \(timer.owner == origin.name ? "the phase" : "`\(timer.owner)`") or dropping the machine cancels
+                    /// the timer.
+                    public consuming func \(timer.start)(
+                        onFire: @escaping @Sendable () async -> Void
+                    ) -> \(machineType(origin, in: file)) {
+                        _\(timer.name) = \(timerTypeName(for: file))(after: .seconds(\(literal)), onFire: onFire)
+                        return self
                     }
                 """)
+            for move in timer.moves where seen.insert(move.method).inserted {
+                let doc = move.group.count == 1 && move.group.first?.guard == nil
+                    ? "Performs the timed transition `\(timer.owner) → \(move.group.first?.destination?.name ?? "")`, once `\(timer.start)(onFire:)` fired."
+                    : "Performs the timed transition of `\(timer.owner)` that the guards choose, once `\(timer.start)(onFire:)` fired."
+                methods.append(contentsOf: transitionMethod(
+                    move.method, params: [], group: move.group, from: origin, doc: [doc], in: file))
+            }
         }
         return methods
     }
@@ -529,29 +591,26 @@ extension SwiftSyntaxEmitter {
         return events
     }
 
-    /// Where the timer of each phase leads, as `timerMethods` names them.
-    private func timerDestinations(in file: EmitPlan) -> [String] {
-        var destinations: [String] = []
-        for state in file.statesWithTimers {
-            for name in timerDestinations(of: state.name, in: file) where !destinations.contains(name) {
-                destinations.append(name)
+    /// Every timer of the machine, and the moves they make, in the order of the states.
+    private func timers(in file: EmitPlan) -> (starts: [PhaseTimer], moves: [String]) {
+        guard !file.timerStateNames.isEmpty else { return ([], []) }
+        var starts: [PhaseTimer] = []
+        var moves: [String] = []
+        for (state, children) in erasedOrigins(in: file) {
+            for (child, origin) in children {
+                for timer in timers(candidates(state, child, in: file), of: origin, in: file) {
+                    if !starts.contains(where: { $0.name == timer.name }) { starts.append(timer) }
+                    for move in timer.moves where !moves.contains(move.method) { moves.append(move.method) }
+                }
             }
         }
-        return destinations
-    }
-
-    private func timerDestinations(of state: String, in file: EmitPlan) -> [String] {
-        guard file.timerStateNames.contains(state) else { return [] }
-        return (file.outgoing[state] ?? []).compactMap { transition in
-            guard case .timer = transition.event else { return nil }
-            return transition.destination?.name
-        }
+        return (starts, moves)
     }
 
     /// The error for an event that the phase doesn't handle.
     func emitRefusal(for file: EmitPlan) -> String {
         var events: [String] = []
-        for name in sentEvents(in: file).map(\.name) + timerDestinations(in: file).map({ "to\(typeName(from: $0))" })
+        for name in sentEvents(in: file).map(\.name) + timers(in: file).moves
         where !events.contains(name) {
             events.append(name)
         }
@@ -701,30 +760,30 @@ extension SwiftSyntaxEmitter {
                 doc: "Evaluates the `always` transitions of the current phase. Does nothing in a phase without any.", in: file))
         }
 
-        let destinations = timerDestinations(in: file)
-        guard !destinations.isEmpty else { return methods }
-        let starts = erasedSwitch(fallback: "return", in: file) { _, _, origin in
-            timerDestinations(of: origin.name, in: file).isEmpty
-                ? nil : ["_next = \(origin.wrap("_machine._copy().startTimer(onFire: onFire)"))"]
+        let (starts, moves) = timers(in: file)
+        for timer in starts {
+            let arms = erasedSwitch(fallback: "return", in: file) { state, child, origin in
+                timers(candidates(state, child, in: file), of: origin, in: file).contains { $0.name == timer.name }
+                    ? ["_next = \(origin.wrap("_machine._copy().\(timer.start)(onFire: onFire)"))"] : nil
+            }
+            let owner = timer.name == "timer" ? "the current phase" : "`\(timer.owner)`"
+            methods.append(combinedMethod(
+                timer.start, list: [Parameter(label: "onFire", typeExpr: "@escaping @Sendable () async -> Void")],
+                moves: true, arms: arms, doc: "Starts the timer of \(owner). Does nothing in a phase without \(timer.name == "timer" ? "one" : "it").",
+                effects: "", in: file))
         }
-        methods.append(combinedMethod(
-            "startTimer", list: [Parameter(label: "onFire", typeExpr: "@escaping @Sendable () async -> Void")], moves: true,
-            arms: starts, doc: "Starts the timer of the current phase. Does nothing in a phase without one.", effects: "",
-            in: file))
-        for name in destinations {
+        for method in moves {
             var list: [Parameter] = []
-            let method = "to\(typeName(from: name))"
+            var destination: String?
             let arms = erasedSwitch(fallback: "throw _refusal(of: .\(method))", in: file) { state, child, origin in
-                guard timerDestinations(of: origin.name, in: file).contains(name) else { return nil }
-                let group = candidates(state, child, in: file).filter {
-                    guard case .timer = $0.event else { return false }
-                    return $0.destination?.name == name
-                }
-                return sending(method, params: [], group: group, from: origin, list: &list, in: file)
+                let candidates = timers(candidates(state, child, in: file), of: origin, in: file).flatMap(\.moves)
+                guard let move = candidates.first(where: { $0.method == method }) else { return nil }
+                if move.group.first?.guard == nil { destination = move.group.first?.destination?.name }
+                return sending(method, params: [], group: move.group, from: origin, list: &list, in: file)
             }
             methods.append(combinedMethod(
                 method, list: list, moves: true, arms: arms,
-                doc: "Performs the timed transition to `\(name)`. Throws `\(refusalTypeName(for: file.machineName))` in a phase without it.",
+                doc: "Performs the timed transition\(destination.map { " to `\($0)`" } ?? " that the guards choose"). Throws `\(refusalTypeName(for: file.machineName))` in a phase without it.",
                 in: file))
         }
         return methods

@@ -12,7 +12,7 @@ public struct Player: Sendable {}
 public struct PlayerScore: Sendable {}
 public struct FSEvent: Sendable {}
 public struct MetaData: Sendable {}
-public struct HTTPResponse: Sendable {}
+public struct HTTPResponse: Sendable { public init() {} }
 public struct WizardStep: Sendable {}
 public struct PipelineContext: Sendable { public init() {} }
 public struct SessionContext: Sendable { public init() {} }

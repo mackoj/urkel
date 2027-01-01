@@ -8,12 +8,18 @@
   outside the braces. `@entry`, `@exit` and `@on` accept `Open.Searching` too.
 - **History**: with `state Open @history { … }`, `Closed -> resume -> Open.History` comes back to the nested state that was
   left last, or to the initial one the first time. It returns the combined state, and a snapshot keeps the history.
+- **Data in nested states**: `state(user: String) SignedIn { … }` gives `user` to every nested state, and a nested state
+  can carry its own. History brings a nested state back with its data.
+- **Timers in nested states.** A nested state's timer stops with it. The one of its parent, started with
+  `startSignedInTimer(onFire:)`, runs on while the machine moves inside the parent.
+- **Guards on timers**: `Dimmed -> after(5s) [isPlaying] -> Reading` generates `timerFired()`, which asks the guards.
 
 ### Fixed
 
 - A transition written outside the braces from a nested state's short name generated an event that was always refused.
 - An unknown state in a transition between nested states, or in `@on`, is an error. It was accepted.
 - `@history` on a state without nested states, and `.History` of a state without `@history`, are errors that say why.
+- A comment after the brace of a state with nested ones, `state Open {  # note`, hid all its nested states.
 
 ## 0.6.0
 

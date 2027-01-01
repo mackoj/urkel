@@ -8,7 +8,8 @@ machine NetworkRequest: RequestContext
   state(attempt: Int) Connecting
   state(attempt: Int) Waiting        # exponential backoff hold
   state(attempt: Int, response: HTTPResponse) Processing
-  state Playing @history {           # compound: remembers last sub-state after reconnect
+  state Offline
+  state Playing @history {           # remembers its last nested state after a reconnection
     init Parsing
     state Decoding
     state Validating
@@ -23,21 +24,23 @@ machine NetworkRequest: RequestContext
 
   Connecting -> connected(response: HTTPResponse) -> Processing
   Connecting -> timeout                           -> Waiting
-  Connecting -> serverError(code: Int)            -> ServerError
+  Connecting -> serverError(statusCode: Int)            -> ServerError
 
   ## Exponential backoff timer — duration set in context
   Waiting -> after(5s) [shouldRetry]  -> Connecting
   Waiting -> after(5s) [else]         -> Exhausted
 
   Processing -> dataReady -> Playing       # descend to Playing.Parsing
-  Processing -> emptyBody -> Success       # 204 No Content — immediate success
+  Processing -> emptyBody(data: Data) -> Success       # 204 No Content — immediate success
 
   Playing.Parsing   -> chunkParsed   -> Playing.Decoding
   Playing.Decoding  -> decoded       -> Playing.Validating
-  Playing.Validating -> valid        -> Success
-  Playing.Validating -> invalid      -> ServerError
+  Playing.Validating -> valid(data: Data) -> Success
+  Playing.Validating -> invalid(statusCode: Int) -> ServerError
 
-  Playing -> reconnected -*>             # resume from history — in-place
+  ## Comes back to the step that was interrupted.
+  Playing -> disconnected -> Offline
+  Offline -> reconnected  -> Playing.History
 
   * -> cancel -> Cancelled
 

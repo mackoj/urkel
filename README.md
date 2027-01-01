@@ -148,7 +148,10 @@ was and you can try again.
 | `[else]` | The branch taken when no other guard matched |
 | `/ track`, `@entry X / a`, `@exit X / b` | Actions, run once the transition has succeeded. `track` receives the values of the event |
 | `Active -*> seek(to: Double) / seek` | A `borrowing` method: runs the action, stays in the phase |
+| `state(user: String) SignedIn { … }` | Every nested state has `user`, and can have data of its own |
 | `Red -> after(30s) -> Green` | `startTimer(onFire:)` and `toGreen()`; leaving `Red` or dropping the machine cancels the timer |
+| `Dimmed -> after(5s) [isPlaying] -> Reading` | `timerFired()` instead of `toReading()`: the guards choose, and it returns the combined state |
+| `SignedIn -> after(5min) -> Expired` | On a state with nested ones, `startSignedInTimer(onFire:)`: it runs on while the machine moves inside `SignedIn` |
 | `Jumping -> always [landed] -> Running` | `autoTransition()`, called when you enter the phase |
 | `state Active { … }` | Nested phases: `PlayerPhase.Active.Playing` |
 | `Closed -> search -> Open.Searching` | Enters a nested state directly; `Open.Searching` can be a source too, and wins over `Open` for the same event |
@@ -160,7 +163,7 @@ A transition runs its effect, then the `@exit` hooks, the actions and the `@entr
 rest runs. A typed machine was consumed, so it is gone; a combined state stays in its phase.
 
 The full syntax is in [`grammar.ebnf`](userstories/grammar.ebnf) and
-[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 21
+[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 23
 machines that CI generates, compiles and runs.
 
 ### Machines without effects
@@ -267,8 +270,8 @@ These are part of the language, and an error when you generate Swift, which says
 
 - **Output events** (`Watching -*> changed(file: URL)` with no action) and **`@parallel` regions**.
 - Dotted references to a child of a sub-machine, and history in a `@pure` machine.
-- Several `after(…)` in one state, `after(…)` in a compound state or its children, and guards on timers or on `-*>`.
-- Data on a nested state, and arguments in `=> Sub.init(…)`.
+- `after(…)` with different durations in one state, and guards on `-*>`.
+- More than one level of nested states, and arguments in `=> Sub.init(…)`.
 
 The machines waiting on them are in [`Examples/Showcase/Planned`](Examples/Showcase/Planned). `@invariants` are
 parsed but not checked.

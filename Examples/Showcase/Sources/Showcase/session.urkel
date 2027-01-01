@@ -1,0 +1,28 @@
+## A signed-in session: nested states that carry data, and two timers that run together.
+machine Session @snapshot @observable
+
+@states
+  init SignedOut
+  ## Every nested state has the `user`.
+  state(user: String) SignedIn @history {
+    init Active
+    state(page: Int) Reading
+    state(page: Int) Dimmed
+
+    Active  -> read(page: Int) -> Reading
+    Reading -> close           -> Active
+    Reading -> after(100ms)    -> Dimmed
+    Dimmed  -> touch           -> Reading
+    Dimmed  -> after(100ms) [isPlaying] -> Reading
+    Dimmed  -> after(100ms) [else]      -> Locked
+  }
+  state(user: String) Locked
+  final Expired
+
+@transitions
+  SignedOut -> signIn(user: String) -> SignedIn
+  # Runs on while the session moves between its nested states.
+  SignedIn  -> after(400ms) -> Expired
+  SignedIn  -> lock         -> Locked
+  Locked    -> unlock       -> SignedIn.History
+  Locked    -> signOut      -> SignedOut

@@ -43,12 +43,15 @@ extension SwiftSyntaxEmitter {
         let effects: [Effect]
         private let actions: [String: Effect]
         private let guards: [String: Effect]
+        /// Every phase with data. A nested one has its full name, `Active.Playing`, and its parent's data before its own.
         let statesWithData: [SimpleStateDecl]
         /// Whether the machine's file, and the client's, name a Foundation type or are told to import it.
         let machineNeedsFoundation: Bool
         let clientNeedsFoundation: Bool
         let statesWithTimers: [SimpleStateDecl]
+        /// The states without nested ones, by their own name, and the compound states, that have a timer.
         let timerStateNames: Set<String>
+        let compoundStatesWithTimers: [CompoundStateDecl]
         /// The compound states that a transition enters through `.History`. The machine remembers the child it left.
         let historyStates: [CompoundStateDecl]
         let subMachineImports: [ImportDecl]
@@ -99,7 +102,10 @@ extension SwiftSyntaxEmitter {
             for t in transitionStmts {
                 guard case .state(let ref) = t.source else { continue }
                 outgoing[ref.name, default: []].append(t)
-                if case .timer = t.event, t.arrow == .standard { timerSources.insert(ref.name) }
+            }
+            for t in allTransitions {
+                guard case .timer = t.event, t.arrow == .standard, case .state(let ref) = t.source else { continue }
+                timerSources.insert(ref.name)
             }
             for t in allTransitions where t.arrow == .standard && t.guard != nil {
                 guard case .state(let ref) = t.source, case .event(let ev) = t.event else { continue }
@@ -107,10 +113,16 @@ extension SwiftSyntaxEmitter {
             }
             self.outgoing = outgoing
             self.guardedEvents = guardedEvents
-            let statesWithTimers = simpleStates.filter { timerSources.contains($0.name) }
-            self.statesWithTimers = statesWithTimers
-            timerStateNames = Set(statesWithTimers.map(\.name))
-            statesWithData = simpleStates.filter { !$0.params.isEmpty }
+            statesWithTimers = timerSources.isEmpty
+                ? [] : (simpleStates + compoundStates.flatMap(\.children)).filter { timerSources.contains($0.name) }
+            compoundStatesWithTimers = compoundStates.filter { timerSources.contains($0.name) }
+            timerStateNames = timerSources
+            let nested = compoundStates.flatMap { compound in
+                compound.children.map {
+                    SimpleStateDecl(kind: $0.kind, params: $0.params, name: "\(compound.name).\($0.name)")
+                }
+            }
+            statesWithData = (simpleStates + nested).filter { !$0.params.isEmpty }
 
             let overloadedEvents = Self.overloadedEvents(in: allTransitions)
             self.overloadedEvents = overloadedEvents
@@ -154,7 +166,7 @@ extension SwiftSyntaxEmitter {
                 if case .event(let event) = t.event { event.params } else { [] }
             }
             machineNeedsFoundation = importsFoundation
-                || Self.nameFoundation((payloads + simpleStates.flatMap(\.params)).map(\.typeExpr) + context)
+                || Self.nameFoundation((payloads + statesWithData.flatMap(\.params)).map(\.typeExpr) + context)
             clientNeedsFoundation = importsFoundation
                 || Self.nameFoundation(
                     (effects.flatMap(\.params) + (file.initState?.params ?? [])).map(\.typeExpr) + context)
@@ -281,7 +293,8 @@ extension SwiftSyntaxEmitter {
         func `guard`(_ name: String) -> Effect { guards[name] ?? Effect(name: name, kind: .guard, params: []) }
 
         /// A transition from a child, `Playing.Paused -> eject -> Idle`, means the same inside the braces of its parent and
-        /// outside. This moves the outside ones in, and gives each source the child's own name.
+        /// outside. This moves the outside ones in, and gives each source the child's own name. Each child also gets the
+        /// data of its parent.
         private static func attachingToChildren(_ file: UrkelFile) -> (states: [StateDecl], topLevel: [TransitionStmt]) {
             var children: [String: (parent: String, name: String)] = [:]
             for case .compound(let compound) in file.states {
@@ -311,7 +324,12 @@ extension SwiftSyntaxEmitter {
             let states = file.states.map { state -> StateDecl in
                 guard case .compound(let compound) = state else { return state }
                 return .compound(CompoundStateDecl(
-                    name: compound.name, history: compound.history, children: compound.children,
+                    name: compound.name, params: compound.params, history: compound.history,
+                    children: compound.params.isEmpty ? compound.children : compound.children.map { child in
+                        SimpleStateDecl(
+                            kind: child.kind, params: compound.params + child.params, name: child.name,
+                            history: child.history, docComments: child.docComments)
+                    },
                     innerTransitions: compound.innerTransitions.map { child($0)?.transition ?? $0 }
                         + (attached[compound.name] ?? []),
                     docComments: compound.docComments))

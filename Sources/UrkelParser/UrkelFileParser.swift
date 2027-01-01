@@ -109,7 +109,8 @@ public struct UrkelParser: Sendable {
         case .compound(let c):
             let docs = c.docComments.map { "\(indent)## \($0.text)" }.joined(separator: "\n")
             let hist = c.history == nil ? "" : c.history == .deep ? " @history(deep)" : " @history"
-            var ls = ["\(indent)state \(c.name)\(hist) {"]
+            let params = c.params.isEmpty ? "" : "(\(c.params.map { "\($0.label): \($0.typeExpr)" }.joined(separator: ", ")))"
+            var ls = ["\(indent)state\(params) \(c.name)\(hist) {"]
             for child in c.children { ls.append(printStateDecl(.simple(child), indent: indent + "  ")) }
             for t in c.innerTransitions { ls.append("\(indent)  \(printTransitionStmt(t))") }
             ls.append("\(indent)}")
@@ -212,6 +213,7 @@ private struct FileParser: Parser {
         // Compound state tracking
         var inCompound = false
         var currentCompoundName = ""
+        var currentCompoundParams: [Parameter] = []
         var currentCompoundHistory: HistoryModifier? = nil
         var currentCompoundDocs: [DocComment] = []
         var currentCompoundChildren: [SimpleStateDecl] = []
@@ -231,6 +233,7 @@ private struct FileParser: Parser {
             guard inCompound && !currentCompoundName.isEmpty else { return }
             states.append(.compound(CompoundStateDecl(
                 name: currentCompoundName,
+                params: currentCompoundParams,
                 history: currentCompoundHistory,
                 children: currentCompoundChildren,
                 innerTransitions: currentCompoundTransitions,
@@ -407,8 +410,11 @@ private struct FileParser: Parser {
                 let docs = pendingDocComments
                 pendingDocComments.removeAll()
 
+                // A brace may be followed by a comment.
+                let code = trimmed.prefix { $0 != "#" }.trimmingCharacters(in: .whitespaces)
+
                 // Close compound block on "}"
-                if trimmed == "}" {
+                if code == "}" {
                     if inCompound { finalizeCompound() }
                     continue
                 }
@@ -424,20 +430,13 @@ private struct FileParser: Parser {
                     continue
                 }
 
-                // Detect compound opener: "state Name [@history] {"
-                if (trimmed.hasPrefix("state ") || trimmed.hasPrefix("state(")) && trimmed.hasSuffix("{") {
-                    var inner = String(trimmed.dropFirst("state".count)).dropLast()
-                        .trimmingCharacters(in: .whitespaces)
-                    var hist: HistoryModifier? = nil
-                    if inner.hasSuffix("@history(deep)") {
-                        hist = .deep
-                        inner = String(inner.dropLast("@history(deep)".count)).trimmingCharacters(in: .whitespaces)
-                    } else if inner.hasSuffix("@history") {
-                        hist = .shallow
-                        inner = String(inner.dropLast("@history".count)).trimmingCharacters(in: .whitespaces)
-                    }
-                    currentCompoundName = inner
-                    currentCompoundHistory = hist
+                // Detect compound opener: "state[(params)] Name [@history] {"
+                if (code.hasPrefix("state ") || code.hasPrefix("state(")) && code.hasSuffix("{") {
+                    var opener = code.dropLast()
+                    guard let decl = try SimpleStateDeclParser(lineNum: lineNum).parse(&opener) else { continue }
+                    currentCompoundName = decl.name
+                    currentCompoundParams = decl.params
+                    currentCompoundHistory = decl.history
                     currentCompoundDocs = docs
                     inCompound = true
                     continue

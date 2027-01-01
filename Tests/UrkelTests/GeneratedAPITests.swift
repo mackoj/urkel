@@ -117,8 +117,8 @@ struct GeneratedAPITests {
         arguments: [
             ("Idle -*> progress(done: Int)\n  Idle -> send -> Done", "output event 'Idle -*> progress'"),
             ("Idle -*> send [ready] / log\n  Idle -> stop -> Done", "a guard on an in-place '-*>'"),
-            ("Idle -> after(1s) [ready] -> Done", "a guard on 'Idle -> after(…)'"),
-            ("Idle -> after(1s) -> Done\n  Idle -> after(2s) -> Sending", "several 'after(…)' in 'Idle'"),
+            ("Idle -> after(1s) -> Done\n  Idle -> after(2s) -> Sending", "different 'after(…)' in 'Idle'"),
+            ("Idle -> after(1s) -> Done\n  Idle -> after(1s) -> Sending", "several 'after(…)' in 'Idle' without a guard"),
             ("Idle -*> after(1s) / log\n  Idle -> send -> Done", "'Idle -*> after(…)'"),
         ])
     func unsupported(transitions: String, message: String) {
@@ -146,8 +146,8 @@ struct GeneratedAPITests {
             """
         }
         for source in [
-            job("", "state(reason: String) Waiting", "Working -> wait -> Waiting"),
-            job("", "state Waiting", "Working -> after(1s) -> Waiting"),
+            job("", "state Waiting", "Working -> after(1s) -> Waiting\n    Working -> after(2s) -> Waiting"),
+            job("", "state Waiting", "Working -> after(1s) -> Waiting\n    Working -> after(1s) -> Waiting"),
         ] {
             #expect(throws: SwiftSyntaxEmitterError.self) { try Self.emit(source) }
         }
@@ -488,5 +488,65 @@ struct GeneratedAPITests {
         let errors = UrkelValidator.validate(file).filter { $0.severity == .error }
         #expect(errors.count == 1)
         #expect(errors.first?.message.contains(message) == true, "\(errors)")
+    }
+
+    private static let session = """
+        machine Session
+        @states
+          init SignedOut
+          state(user: String) SignedIn @history {
+            init Active
+            state(page: Int) Reading
+            Active -> read(page: Int) -> Reading
+          }
+          final Done
+        @transitions
+          SignedOut -> signIn(user: String) -> SignedIn
+          SignedIn -> leave -> Done
+        """
+
+    @Test func aParentsDataIsParsedAndPrinted() throws {
+        let file = try UrkelParser.parse(Self.session)
+        guard case .compound(let signedIn) = file.states[1] else {
+            Issue.record("Expected nested states: \(file.states[1])")
+            return
+        }
+        #expect(signedIn.name == "SignedIn")
+        #expect(signedIn.params.map(\.label) == ["user"])
+        #expect(signedIn.history == .shallow)
+        #expect(try UrkelParser.parse(UrkelParser().printFile(file)) == file)
+        let machine = try Self.emit(Self.session).stateMachine
+        #expect(machine.contains("case reading(user: String, page: Int)"))
+        // The parent's data isn't asked for again.
+        #expect(machine.contains("func read(page: Int) async throws"))
+    }
+
+    @Test func aCommentMayFollowABrace() throws {
+        let commented = Self.session
+            .replacingOccurrences(of: "@history {", with: "@history {  # remembers")
+            .replacingOccurrences(of: "  }\n", with: "  }  # SignedIn\n")
+        #expect(try UrkelParser.parse(commented) == UrkelParser.parse(Self.session))
+    }
+
+    @Test func aChildCannotRepeatItsParentsData() throws {
+        let file = try UrkelParser.parse(Self.session.replacingOccurrences(of: "state(page: Int)", with: "state(user: Int)"))
+        let errors = UrkelValidator.validate(file).filter { $0.severity == .error }
+        #expect(errors.map(\.code) == [.duplicateStateData])
+    }
+
+    /// On a first visit there would be no data to come back with.
+    @Test func historyNeedsAnInitialStateWithoutDataOfItsOwn() {
+        let source = Self.session.replacingOccurrences(of: "init Active", with: "init(tab: Int) Active")
+            + "\n  SignedOut -> resume(user: String) -> SignedIn.History"
+        #expect(throws: SwiftSyntaxEmitterError.self) { try Self.emit(source) }
+    }
+
+    @Test func aTimerInANestedStateIsItsOwn() throws {
+        let machine = try Self.emit(Self.session.replacingOccurrences(of: "SignedIn -> leave", with: "SignedIn -> after(5s)")
+            + "\n  SignedIn.Reading -> after(1s) [idle] -> SignedIn.Active").stateMachine
+        #expect(machine.contains("public consuming func startSignedInTimer("))
+        #expect(machine.contains("public consuming func startTimer("))
+        #expect(machine.contains("func timerFired() async throws -> SessionState {"))
+        #expect(machine.contains("func toDone() async throws -> SessionMachine<SessionPhase.Done>"))
     }
 }

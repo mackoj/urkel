@@ -89,6 +89,15 @@ public struct UrkelValidator: Sendable {
             }
         }
         checkReferences(transitionStmts)
+        for case .compound(let compound) in file.states where !compound.params.isEmpty {
+            for child in compound.children {
+                for param in child.params where compound.params.contains(where: { $0.label == param.label }) {
+                    diagnostics.append(Diagnostic(
+                        severity: .error, code: .duplicateStateData,
+                        message: "'\(compound.name).\(child.name)' already has the '\(param.label)' of '\(compound.name)'. Remove one"))
+                }
+            }
+        }
         for case .compound(let compound) in file.states { checkReferences(compound.innerTransitions) }
         for reaction in file.reactiveStmts {
             if let source = reaction.ownState { check(StateRef(source.components(separatedBy: "."))) }
@@ -269,11 +278,12 @@ public struct UrkelValidator: Sendable {
         var transitions = file.transitionStmts
         for case .compound(let compound) in file.states {
             transitions += compound.innerTransitions
-            params[compound.name] = []
             for child in compound.children {
-                params[child.name] = child.params
-                params["\(compound.name).\(child.name)"] = child.params
+                params[child.name] = compound.params + child.params
+                params["\(compound.name).\(child.name)"] = compound.params + child.params
             }
+            let initial = compound.children.first { $0.kind == .`init` } ?? compound.children.first
+            params[compound.name] = initial.flatMap { params[$0.name] } ?? []
         }
         for transition in transitions {
             let source = switch transition.source {

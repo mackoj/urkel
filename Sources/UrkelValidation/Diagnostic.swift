@@ -30,6 +30,8 @@ public enum DiagnosticCode: String, Sendable, Equatable {
     case undefinedStateReference
     case undefinedEntryExitState
     case duplicateStateName
+    /// A nested state declares data that its parent already carries.
+    case duplicateStateData
     case unreachableState
     case deadState
     case elseGuardNotLast

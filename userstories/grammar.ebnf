@@ -85,9 +85,11 @@ StateKind       ::= "init" | "state" | "final"
 HistoryModifier ::= "@history" [ "(" "deep" ")" ]
 
 /* Compound (hierarchical) state: contains nested states and their
-   inner transitions.  Inner transitions are scoped to the sub-space;
+   inner transitions.  Its parameters belong to every child.  Inner transitions are scoped to the sub-space;
    cross-boundary transitions go in the outer @transitions block. */
-CompoundStateDecl ::= { Whitespace } "state" { Whitespace } Identifier
+CompoundStateDecl ::= { Whitespace } "state"
+                      [ "(" ParameterList ")" ]
+                      { Whitespace } Identifier
                       [ { Whitespace } HistoryModifier ]
                       { Whitespace } "{" { Whitespace } Newline
                       { TriviaLine | SimpleStateDecl }

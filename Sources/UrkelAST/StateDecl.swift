@@ -49,6 +49,8 @@ public struct SimpleStateDecl: Equatable, Sendable, Codable {
 /// A hierarchical state containing child states and inner transitions.
 public struct CompoundStateDecl: Equatable, Sendable, Codable {
     public let name: String
+    /// The data that every child carries, besides its own.
+    public let params: [Parameter]
     public let history: HistoryModifier?
     /// Direct child states (flat within this compound).
     public let children: [SimpleStateDecl]
@@ -58,12 +60,14 @@ public struct CompoundStateDecl: Equatable, Sendable, Codable {
 
     public init(
         name: String,
+        params: [Parameter] = [],
         history: HistoryModifier? = nil,
         children: [SimpleStateDecl] = [],
         innerTransitions: [TransitionStmt] = [],
         docComments: [DocComment] = []
     ) {
         self.name = name
+        self.params = params
         self.history = history
         self.children = children
         self.innerTransitions = innerTransitions

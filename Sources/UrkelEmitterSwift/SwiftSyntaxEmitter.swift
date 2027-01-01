@@ -180,10 +180,8 @@ public struct SwiftSyntaxEmitter: Sendable {
         guard !sdStates.isEmpty else { return "" }
 
         let machineT = machineTypeName(for: file.machineName)
-        let phaseT   = phaseNamespaceName(for: file.machineName)
 
         return sdStates.map { state -> String in
-            let stateT   = typeName(from: state.name)
             let caseName = stateDataCaseName(for: state.name)
 
             let properties = state.params.map { param -> String in
@@ -202,7 +200,7 @@ public struct SwiftSyntaxEmitter: Sendable {
             }.joined(separator: "\n\n")
 
             return """
-            extension \(machineT) where Phase == \(phaseT).\(stateT) {
+            extension \(machineT) where Phase == \(phasePath(for: state.name, in: file)) {
             \(properties)
             }
             """
@@ -236,8 +234,8 @@ public struct SwiftSyntaxEmitter: Sendable {
             // A snapshot saves it.
             lines.append("""
                 /// The nested state of `\(compound.name)` that `\(compound.name).History` comes back to.
-                \(file.hasSnapshot ? "public " : "")enum \(historyTypeName(compound, in: file)): \(file.hasSnapshot ? "String, Codable, " : "")Sendable {
-                    case \(compound.children.map { stateCaseName(for: $0.name) }.joined(separator: ", "))
+                \(file.hasSnapshot ? "public " : "")enum \(historyTypeName(compound, in: file)): \(historyConformances(compound, in: file)) {
+                \(compound.children.map { historyCase($0, of: compound) }.joined(separator: "\n"))
                 }
 
                 """)
@@ -255,10 +253,14 @@ public struct SwiftSyntaxEmitter: Sendable {
         /// hold a `\(stateEnumTypeName(for: file.machineName))` to stay in the phase and try again.
         public struct \(structName)<Phase>: ~Copyable, Sendable {
         """)
-        if hasTimers(in: file) { properties.append(("_timer", "\(timerTypeName(for: file))?", " = nil")) }
+        for compound in file.compoundStatesWithTimers {
+            properties.append(("_\(timerName(of: compound.name))", "\(timerTypeName(for: file))?", " = nil"))
+        }
+        if !file.statesWithTimers.isEmpty { properties.append(("_timer", "\(timerTypeName(for: file))?", " = nil")) }
+        let timers = Set(["_timer"] + file.compoundStatesWithTimers.map { "_\(timerName(of: $0.name))" })
         for (name, type, _) in properties {
-            // The timer is set once the machine is in its phase.
-            lines.append("    fileprivate \(name == "_timer" ? "var" : "let") \(name): \(type)")
+            // A timer is set once the machine is in its phase.
+            lines.append("    fileprivate \(timers.contains(name) ? "var" : "let") \(name): \(type)")
         }
         lines.append("")
         lines.append("    internal init(")
@@ -581,8 +583,9 @@ public struct SwiftSyntaxEmitter: Sendable {
         "_\(typeName(from: machineName))StateData"
     }
 
-    private func stateDataCaseName(for stateName: String) -> String {
-        variableName(from: typeName(from: stateName))
+    /// A nested state has its own name only: no two states share one.
+    func stateDataCaseName(for stateName: String) -> String {
+        stateCaseName(for: stateName.split(separator: ".").last.map(String.init) ?? stateName)
     }
 
     // MARK: - Timer helpers (US-5.10)
@@ -596,7 +599,7 @@ public struct SwiftSyntaxEmitter: Sendable {
     }
 
     func hasTimers(in file: EmitPlan) -> Bool {
-        !statesWithTimers(in: file).isEmpty
+        !file.timerStateNames.isEmpty
     }
 
     // MARK: - Sub-machine helpers (US-5.11)

@@ -94,6 +94,18 @@ The `@entry` hooks of the state it comes back to run. With `@snapshot`, the snap
 A move-only machine has one owner, so the timer can't hold it: `onFire` tells the owner that the time is up, and the
 owner calls `toGreen()`. Leaving `Red` any other way cancels the timer.
 
+With guards, as in `Waiting -> after(5s) [shouldRetry] -> Connecting`, the move is `timerFired()`. It asks the guards and
+returns the combined state.
+
+A state with nested ones has a timer of its own: `SignedIn -> after(5min) -> Expired` generates
+`startSignedInTimer(onFire:)`, and `signedInTimerFired()` with guards. It runs on while the machine moves inside `SignedIn`,
+next to the timer of the nested state, and stops when the machine leaves `SignedIn`.
+
+## Data
+
+`state(user: String) SignedIn { … }` gives `user` to each nested state, next to the data of its own. Moving between them
+keeps it.
+
 ## Pure machines
 
 `machine Subscription @pure` has no effects, so it has no client and nothing in it is `async`:
