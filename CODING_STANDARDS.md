@@ -29,7 +29,8 @@ Read during review. The mechanical rules are enforced by `swift test --package-p
   `precondition` in library code: it runs inside a client's build, editor and tests.
 - **Generated code is checked.** The Swift emitter parses everything it writes with SwiftParser before returning it,
   and `Examples/Showcase` compiles and runs it: parsing alone does not catch type or ownership errors.
-- **Generated code needs only Foundation.** Anything else a client would have to depend on is opt-in.
+- **Generated code needs only Foundation.** Anything else is opt-in: `Observation` with `@observable`, and
+  `Dependencies` with `dependencyClient`.
 
 ## The AST is plain data
 

@@ -91,6 +91,20 @@ public func refusalTypeName(for machineName: String) -> String {
     "\(typeName(from: machineName))Refusal"
 }
 
+/// The name of the value that holds a machine's state, to save it or to show it.
+///
+///     "FolderWatch" → "FolderWatchSnapshot"
+public func snapshotTypeName(for machineName: String) -> String {
+    "\(typeName(from: machineName))Snapshot"
+}
+
+/// The name of the class that owns a machine for SwiftUI.
+///
+///     "FolderWatch" → "FolderWatchModel"
+public func modelTypeName(for machineName: String) -> String {
+    "\(typeName(from: machineName))Model"
+}
+
 /// The `DependencyValues` accessor property name.
 ///
 ///     "FolderWatch" → "folderWatch"

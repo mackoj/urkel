@@ -35,7 +35,19 @@ UrkelFile ::= { TriviaLine }
    construction time (e.g. a struct of closures for effects). */
 MachineDecl ::= { Whitespace } "machine" Whitespace Identifier
                 [ { Whitespace } ":" { Whitespace } Identifier ]
+                { { Whitespace } "@" Modifier }
                 { Whitespace } Newline
+
+/* Each at most once, in any order. */
+Modifier ::= "pure" | "snapshot" | "observable"
+
+/* "@pure": the machine only moves between states. It has no context,
+   actions, hooks, guards, timers, "always", "-*>", forks or reactions,
+   and each value of an event is kept by the destination (US-1.21).
+   "@snapshot": its state can be saved and restarted from. It has no
+   forks or "@on" reactions to a sub-machine (US-1.22).
+   "@observable": it comes with a class that owns it for SwiftUI. It
+   needs "@snapshot", and can't be "@pure" (US-1.23). */
 
 
 /* ─── 3. Imports ────────────────────────────────────────────── */

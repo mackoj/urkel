@@ -14,7 +14,7 @@ A core design goal is that **the failure path must be as explicit as the success
 - **`[!guardName]`** — syntactic sugar for the same predicate returning `false`. Reuses the same implementation, inverted.
 - **`[else]`** — fires when no preceding guard on the same event matched. Explicitly marks the catch-all as intentional.
 
-Guard names (not `else`) are part of the machine's contract: each unique name becomes an injectable predicate that receives the current context and returns a `Bool`.
+Guard names (not `else`) are part of the machine's contract: each unique name becomes an injectable predicate that receives the current context and the values that every event using it carries, and returns a `Bool`.
 
 ## DSL Syntax
 

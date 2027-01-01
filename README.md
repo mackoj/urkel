@@ -139,9 +139,12 @@ was and you can try again.
 |---|---|
 | `machine Checkout: CheckoutContext` | Every transition effect receives the context and returns the next one |
 | `machine Toggle` | No context: effects take the event's parameters and capture the rest |
+| `machine Subscription @pure` | No effects at all: see [Machines without effects](#machines-without-effects) |
+| `machine Checkout: CheckoutContext @snapshot` | The state as a value, to save and restart from: see [Save a machine](#save-a-machine) |
+| `machine Checkout: CheckoutContext @snapshot @observable` | A class that owns the machine: see [Show a machine in SwiftUI](#show-a-machine-in-swiftui) |
 | `init(url: URL) Idle` | Parameters of the client's `start` |
 | `state(reason: String) Broken` | A `borrowing` property that exists in that phase only |
-| `Paused -> resume [allowed] -> Playing` | Returns the combined `PlayerState` enum to switch on; a false guard keeps the phase |
+| `Paused -> resume [allowed] -> Playing` | Returns the combined `PlayerState` enum to switch on; a false guard keeps the phase. `allowed` receives the values of the event |
 | `[else]` | The branch taken when no other guard matched |
 | `/ track`, `@entry X / a`, `@exit X / b` | Actions, run once the transition has succeeded. `track` receives the values of the event |
 | `Active -*> seek(to: Double) / seek` | A `borrowing` method: runs the action, stays in the phase |
@@ -155,8 +158,106 @@ A transition runs its effect, then the `@exit` hooks, the actions and the `@entr
 rest runs. A typed machine was consumed, so it is gone; a combined state stays in its phase.
 
 The full syntax is in [`grammar.ebnf`](userstories/grammar.ebnf) and
-[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 18
+[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 20
 machines that CI generates, compiles and runs.
+
+### Machines without effects
+
+Add `@pure` to a machine that only moves between states:
+
+```text
+machine Subscription @pure
+
+@states
+  init  Starting
+  state Waiting(since: ContinuousClock.Instant, due: ContinuousClock.Instant?)
+  state Reporting
+  final Ended
+
+@transitions
+  Starting  -> reported(since: ContinuousClock.Instant, due: ContinuousClock.Instant?) -> Waiting
+  Waiting   -> plan(due: ContinuousClock.Instant?) -> Waiting
+  Waiting   -> report -> Reporting
+  Reporting -> reported(since: ContinuousClock.Instant, due: ContinuousClock.Instant?) -> Waiting
+  *         -> cancel -> Ended
+```
+
+Nothing is `async`, there is no client, and `SubscriptionState` is a value that you can store, copy and compare:
+
+```swift
+var subscriptions: [UInt32: SubscriptionState] = [7: SubscriptionState()]
+
+try subscriptions[7]?.reported(since: .now, due: nil)
+if case .waiting(let waiting) = subscriptions[7] { print(waiting.since) }
+
+try subscriptions[7]?.report()
+try subscriptions[7]?.report()   // throws SubscriptionRefusal: Subscription doesn't handle 'report' in 'reporting'
+```
+
+`SubscriptionMachine()` is the typed machine, still move-only: a wrong move doesn't compile. The data lives in the states,
+and its types must be `Equatable`. A state keeps what the event doesn't give: after `plan(due:)`, `since` is the same.
+
+Anything that needs an effect is an error: a context, actions, hooks, guards, timers, `always`, `-*>` and sub-machines. So
+is an event value that the next state doesn't keep.
+
+### Save a machine
+
+Add `@snapshot` to get the machine's state and context as a value, and a way to restart from it:
+
+```text
+machine Checkout: CheckoutContext @snapshot
+```
+
+```swift
+let data = try JSONEncoder().encode(state.snapshot)   // a CheckoutSnapshot
+
+let saved = try JSONDecoder().decode(CheckoutSnapshot.self, from: data)
+var state = client.restore(saved)                     // a CheckoutState, in the same phase
+```
+
+- The context and the data of the states must be `Codable` and `Equatable`.
+- Restoring runs no effect, hook or action, and starts no timer. Start again what the phase needs, such as
+  `state.startTimer { … }`.
+- A snapshot restarts the machine in any state, without going through its events. That is why a machine has to ask for it.
+- States are saved by name: if you rename one, older snapshots no longer decode.
+- A machine with sub-machines can't have `@snapshot`: the snapshot would lose them.
+
+On a `@pure` machine, `@snapshot` makes `SubscriptionState` itself `Codable`.
+
+### Show a machine in SwiftUI
+
+Add `@observable` too, and Urkel writes `CheckoutModel`, a class that owns the machine:
+
+```text
+machine Checkout: CheckoutContext @snapshot @observable
+```
+
+```swift
+struct CheckoutView: View {
+    @State var model: CheckoutModel   // CheckoutModel(CheckoutState(client.start()))
+    @State private var message = ""
+
+    var body: some View {
+        switch model.snapshot.state {
+        case .cart:
+            Button("Pay") { Task { await pay() } }.disabled(model.isBusy)
+            Text(message)
+        case .paying: ProgressView()
+        case .receipt: Text("Paid \(model.snapshot.context.charged)")
+        }
+    }
+
+    private func pay() async {
+        do { try await model.pay(amount: 4_200) } catch { message = "Not paid. Try again." }
+    }
+}
+```
+
+The model runs one event at a time: a second tap throws `CheckoutModel.Busy` and doesn't pay twice. After an error, the
+machine is in the same state and you can try again. Timers stay yours to start, with `model.startTimer { … }`.
+
+`CheckoutModel` needs macOS 14, iOS 17, tvOS 17 or watchOS 10, and imports `Observation`, which comes with Swift. A
+`@pure` machine doesn't need a model: keep its state in `@State`.
 
 ### What doesn't work yet
 
@@ -167,17 +268,19 @@ These are part of the language, and an error when you generate Swift, which says
 - Several `after(…)` in one state, `after(…)` in a compound state or its children, and guards on timers or on `-*>`.
 - Data on a nested state, and arguments in `=> Sub.init(…)`.
 
-The machines waiting on them are in [`Examples/Showcase/Planned`](Examples/Showcase/Planned). Two more things to know:
-guards don't receive the event's values, and `@invariants` are parsed but not checked.
+The machines waiting on them are in [`Examples/Showcase/Planned`](Examples/Showcase/Planned). `@invariants` are
+parsed but not checked.
 
 ## When to use it
 
 Reach for Urkel when a flow has more than three or four states and will grow, when its transitions are async, or when
 you want the rules checked by the compiler rather than in review. Keep an enum when the machine is trivial, when you
-need to store many machines in a collection, or when your team isn't comfortable with `~Copyable` and `consuming` yet.
+need to store many machines with effects in a collection, or when your team isn't comfortable with `~Copyable` and
+`consuming` yet.
 
 Machines are move-only. That is what rules out using a state twice, and it has a price: a machine can't go in an
-`Array`, be captured by an escaping closure and consumed there, or be a stored property of a copyable type.
+`Array`, be captured by an escaping closure and consumed there, or be a stored property of a copyable type. The combined
+state of a [`@pure` machine](#machines-without-effects) can do all three.
 
 ## Configuration
 

@@ -196,7 +196,7 @@ footer nav { display: flex; flex-wrap: wrap; gap: 10px 26px; margin-top: 24px; }
     <div class="facts">
       <div><b>1 binary</b>is all the prebuilt plugin downloads. No swift-syntax to compile.</div>
       <div><b>0.8 ms</b>to parse, check and generate a typical machine. <a href="https://github.com/mackoj/urkel/blob/main/docs/performance.md">How it's measured</a></div>
-      <div><b>18 machines</b>are generated and compiled on macOS and Linux for every change, and the key ones are run.</div>
+      <div><b>20 machines</b>are generated and compiled on macOS and Linux for every change, and the key ones are run.</div>
     </div>
   </div>
 </section>
@@ -323,10 +323,10 @@ public enum DoorLockState: ~Copyable, Sendable {
         </div>
       </div>
       <div class="panel" role="tabpanel" id="panel-player" aria-labelledby="tab-player" hidden>
-        <p>A compound state nests its phases, so <code>PlayerPhase.Active.Playing</code> is a type of its own. <code>fail</code>, <code>seek</code> and <code>stop</code> work in all of them. <code>reason</code> exists only while <code>Broken</code>.</p>
+        <p>A compound state nests its phases, so <code>PlayerPhase.Active.Playing</code> is a type of its own. <code>fail</code>, <code>seek</code> and <code>stop</code> work in all of them. <code>reason</code> exists only while <code>Broken</code>. <code>@snapshot</code> lets you save the state and restart from it, and <code>@observable</code> adds a <code>PlayerModel</code> for SwiftUI.</p>
         <div class="pair">
-          <div class="block"><div class="bar">player.urkel<a href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/player.urkel">Source</a></div><pre tabindex="0"><code class="urkel">## A media player: a compound state, a guard, state data and a timer.
-machine Player
+          <div class="block"><div class="bar">player.urkel<a href="https://github.com/mackoj/urkel/blob/main/Examples/Showcase/Sources/Showcase/player.urkel">Source</a></div><pre tabindex="0"><code class="urkel">## A media player: a compound state, a guard, state data and a timer. Its state can be saved, and shown by a view.
+machine Player @snapshot @observable
 @states
   init(url: URL) Idle
   state Active {

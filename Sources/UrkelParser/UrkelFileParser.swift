@@ -64,11 +64,8 @@ public struct UrkelParser: Sendable {
     public func printFile(_ file: UrkelFile) -> String {
         var lines: [String] = []
 
-        if let ctx = file.contextType {
-            lines.append("machine \(file.machineName): \(ctx)")
-        } else {
-            lines.append("machine \(file.machineName)")
-        }
+        let context = file.contextType.map { ": \($0)" } ?? ""
+        lines.append("machine \(file.machineName)\(context)\(file.modifiers.map { " @\($0.rawValue)" }.joined())")
 
         for imp in file.imports {
             if let from = imp.from {
@@ -203,6 +200,7 @@ private struct FileParser: Parser {
     func parse(_ input: inout Substring) throws -> UrkelFile {
         var machineName = machineNameFallback ?? "Machine"
         var contextType: String?
+        var modifiers: [MachineModifier] = []
         var pendingDocComments: [DocComment] = []
         var imports: [ImportDecl] = []
         var states: [StateDecl] = []
@@ -397,9 +395,10 @@ private struct FileParser: Parser {
                     if inParallel { finalizeParallel() }
                     let afterMachine = String(trimmed.dropFirst("machine".count))
                     var s = afterMachine[...]
-                    let result = try MachineDeclParser(fallback: machineNameFallback).parse(&s)
+                    let result = try MachineDeclParser(fallback: machineNameFallback, lineNum: lineNum).parse(&s)
                     machineName = result.name
                     contextType = result.contextType
+                    modifiers = result.modifiers
                     machineDocComments = pendingDocComments
                     pendingDocComments.removeAll()
                 }
@@ -480,6 +479,7 @@ private struct FileParser: Parser {
         return UrkelFile(
             machineName: machineName,
             contextType: contextType,
+            modifiers: modifiers,
             docComments: machineDocComments,
             imports: imports,
             parallels: parallels,

@@ -106,7 +106,8 @@ That is 0.79 ms per machine for parsing, validating and emitting. Parsing, valid
 ## The 0.5.0 emitter
 
 0.5.0 keeps the user's closures in one `XxxEffects` value, so a transition no longer repeats each of them. Less Swift to
-write also means less to parse back. Both versions on the 18 machines of today's Showcase, same Mac, release build, p50
+write also means less to parse back. Both versions on the 18 machines of that version's
+Showcase, same Mac, release build, p50
 wall clock (µs):
 
 | Benchmark | 0.4.1 | 0.5.0 |

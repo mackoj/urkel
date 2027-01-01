@@ -45,6 +45,8 @@ public struct UrkelFile: Equatable, Sendable, Codable {
     public let machineName: String
     /// The optional context type from `machine Foo: FooContext`.
     public let contextType: String?
+    /// The modifiers of the machine declaration, in source order.
+    public let modifiers: [MachineModifier]
     /// Doc comments attached to the machine declaration.
     public let docComments: [DocComment]
     /// `@import` declarations.
@@ -63,6 +65,7 @@ public struct UrkelFile: Equatable, Sendable, Codable {
     public init(
         machineName: String,
         contextType: String? = nil,
+        modifiers: [MachineModifier] = [],
         docComments: [DocComment] = [],
         imports: [ImportDecl] = [],
         parallels: [ParallelDecl] = [],
@@ -73,6 +76,7 @@ public struct UrkelFile: Equatable, Sendable, Codable {
     ) {
         self.machineName    = machineName
         self.contextType    = contextType
+        self.modifiers      = modifiers
         self.docComments    = docComments
         self.imports        = imports
         self.parallels      = parallels
@@ -86,6 +90,15 @@ public struct UrkelFile: Equatable, Sendable, Codable {
 // MARK: - Convenience accessors
 
 public extension UrkelFile {
+    /// Whether the machine is `@pure`: it only moves between states, without context, effects or timers.
+    var isPure: Bool { modifiers.contains(.pure) }
+
+    /// Whether the machine is `@snapshot`: its state can be saved and restarted from.
+    var hasSnapshot: Bool { modifiers.contains(.snapshot) }
+
+    /// Whether the machine is `@observable`: it comes with a class that owns it, for SwiftUI.
+    var isObservable: Bool { modifiers.contains(.observable) }
+
     /// All simple (non-compound) states from the `@states` block.
     var simpleStates: [SimpleStateDecl] {
         states.compactMap {

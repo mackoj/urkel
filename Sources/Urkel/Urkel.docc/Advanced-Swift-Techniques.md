@@ -364,11 +364,7 @@ State machines often involve I/O (file watching, network, timers). Making transi
 
 ### Q: Can I Make a Synchronous Transition?
 
-**Currently:** No. All transitions are `async`.
-
-**Workaround:** Use async functions with `Task { }` blocks in synchronous contexts, or use synchronous helpers that return `AsyncThrowingStream`.
-
-**Future:** SE-0340 (Statically Unavailable Functions) could enable conditional sync/async, but this isn't planned yet.
+Yes, when the machine has no effects: declare it `@pure`. See <doc:Generated-Runtime-API>.
 
 ---
 

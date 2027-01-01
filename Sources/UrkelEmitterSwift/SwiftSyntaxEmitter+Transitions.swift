@@ -47,7 +47,7 @@ extension SwiftSyntaxEmitter {
     // MARK: - Destinations
 
     /// A destination resolved to one phase: a compound state is entered through its initial child.
-    private func destination(_ name: String, in file: EmitPlan) -> Origin? {
+    func destination(_ name: String, in file: EmitPlan) -> Origin? {
         if let compound = file.compoundStatesByName[name] {
             let child = compound.children.first { $0.kind == .`init` } ?? compound.children.first
             return child.map { origin($0, of: compound, in: file) }
@@ -61,7 +61,7 @@ extension SwiftSyntaxEmitter {
         return nil
     }
 
-    private func machineType(_ phase: Origin, in file: EmitPlan) -> String {
+    func machineType(_ phase: Origin, in file: EmitPlan) -> String {
         "\(machineTypeName(for: file.machineName))<\(phase.phase)>"
     }
 
@@ -79,14 +79,14 @@ extension SwiftSyntaxEmitter {
 
     /// Destination data that neither the event nor the source phase provides. The method takes it as extra parameters,
     /// so a phase never starts without its data.
-    private func missingParams(_ move: Move, from origin: Origin, in file: EmitPlan) -> [Parameter] {
+    func missingParams(_ move: Move, from origin: Origin, in file: EmitPlan) -> [Parameter] {
         (destination(move.destination, in: file)?.params ?? []).filter { param in
             !move.params.contains { $0.label == param.label }
                 && !origin.params.contains { $0.label == param.label && $0.typeExpr == param.typeExpr }
         }
     }
 
-    private func signature(_ moves: [Move], params: [Parameter], from origin: Origin, in file: EmitPlan) -> [Parameter] {
+    func signature(_ moves: [Move], params: [Parameter], from origin: Origin, in file: EmitPlan) -> [Parameter] {
         moves.reduce(into: params) { result, move in
             for param in missingParams(move, from: origin, in: file)
             where !result.contains(where: { $0.label == param.label }) {
@@ -175,7 +175,7 @@ extension SwiftSyntaxEmitter {
         return ".\(stateCaseName(for: state))(\(params.map { "\($0.label): \($0.label)" }.joined(separator: ", ")))"
     }
 
-    private func parameterList(_ params: [Parameter]) -> String {
+    func parameterList(_ params: [Parameter]) -> String {
         params.map { "\($0.label): \($0.typeExpr)" }.joined(separator: ", ")
     }
 
@@ -211,7 +211,7 @@ extension SwiftSyntaxEmitter {
     }
 
     /// A child's own transitions, then its parent's, except for the events the child handles itself.
-    private func transitions(of child: SimpleStateDecl, in compound: CompoundStateDecl, file: EmitPlan) -> [TransitionStmt] {
+    func transitions(of child: SimpleStateDecl, in compound: CompoundStateDecl, file: EmitPlan) -> [TransitionStmt] {
         let own = compound.innerTransitions.filter {
             guard case .state(let ref) = $0.source else { return false }
             return ref.name == child.name || ref.name == "\(compound.name).\(child.name)"
@@ -283,7 +283,11 @@ extension SwiftSyntaxEmitter {
                 """]
         }
 
-        let context = file.contextType == nil ? "" : "_context"
+        func check(_ name: String) -> String {
+            let condition = file.guard(name)
+            let arguments = (file.contextType == nil ? [] : ["_context"]) + condition.params.map(\.label)
+            return "await _effects.\(condition.name)(\(arguments.joined(separator: ", ")))"
+        }
         var lines: [String] = []
         var hasElse = false
         for (transition, next) in moves where !hasElse {
@@ -293,9 +297,9 @@ extension SwiftSyntaxEmitter {
             let statements = body.statements + ["\(pad)return \(body.destination.wrap(body.machine))"]
             switch transition.guard {
             case .named(let guardName):
-                lines.append("        if await _effects.\(file.guard(guardName).name)(\(context)) {")
+                lines.append("        if \(check(guardName)) {")
             case .negated(let guardName):
-                lines.append("        if !(await _effects.\(file.guard(guardName).name)(\(context))) {")
+                lines.append("        if !(\(check(guardName))) {")
             case .else, nil:
                 hasElse = true
             }
@@ -387,7 +391,7 @@ extension SwiftSyntaxEmitter {
     // MARK: - Combined state: events
 
     /// Every phase a combined state can hold.
-    private func erasedOrigins(in file: EmitPlan) -> [(state: StateDecl, children: [(SimpleStateDecl, Origin)])] {
+    func erasedOrigins(in file: EmitPlan) -> [(state: StateDecl, children: [(SimpleStateDecl, Origin)])] {
         file.states.map { state in
             switch state {
             case .simple(let simple): (state, [(simple, origin(simple, receiver: "_machine.", in: file))])
@@ -398,14 +402,14 @@ extension SwiftSyntaxEmitter {
     }
 
     /// A switch over the current phase. `body` returns the statements of a phase, or nil for one that `fallback` covers.
-    private func erasedSwitch(
-        fallback: String, in file: EmitPlan, _ body: (StateDecl, SimpleStateDecl, Origin) -> [String]?
+    func erasedSwitch(
+        binding: String = "_machine", fallback: String, in file: EmitPlan, _ body: (StateDecl, SimpleStateDecl, Origin) -> [String]?
     ) -> String {
         let origins = erasedOrigins(in: file)
         func arms(_ children: [(SimpleStateDecl, Origin)], of state: StateDecl, pad: String) -> [String] {
             children.compactMap { child, origin in
                 body(state, child, origin).map { statements in
-                    (["\(pad)case .\(stateCaseName(for: child.name))(let _machine):"]
+                    (["\(pad)case .\(stateCaseName(for: child.name))(let \(binding)):"]
                         + statements.map { "\(pad)    \($0)" }).joined(separator: "\n")
                 }
             }
@@ -431,19 +435,19 @@ extension SwiftSyntaxEmitter {
     }
 
     /// `a: a, b: b`, to pass parameters on.
-    private func forwarded(_ params: [Parameter]) -> String {
+    func forwarded(_ params: [Parameter]) -> String {
         params.map { "\($0.label): \($0.label)" }.joined(separator: ", ")
     }
 
     /// The transitions that the methods of a phase are generated from. A final phase has none.
-    private func candidates(_ state: StateDecl, _ child: SimpleStateDecl, in file: EmitPlan) -> [TransitionStmt] {
+    func candidates(_ state: StateDecl, _ child: SimpleStateDecl, in file: EmitPlan) -> [TransitionStmt] {
         guard child.kind != .final else { return [] }
         if case .compound(let compound) = state { return transitions(of: child, in: compound, file: file) }
         return file.outgoing[child.name] ?? []
     }
 
     /// What an event can be sent as: the events of the source, and the move of each timer.
-    private func sentEvents(in file: EmitPlan) -> [EventDecl] {
+    func sentEvents(in file: EmitPlan) -> [EventDecl] {
         var events: [EventDecl] = []
         for transition in file.transitionStmts + file.compoundStates.flatMap(\.innerTransitions) {
             guard case .event(let event) = transition.event, !events.contains(event) else { continue }
@@ -519,7 +523,7 @@ extension SwiftSyntaxEmitter {
             }
 
             extension \(stateEnumTypeName(for: file.machineName)) {
-                fileprivate borrowing func _refusal(of event: \(refusal).Event) -> \(refusal) {
+                fileprivate \(file.isPure ? "" : "borrowing ")func _refusal(of event: \(refusal).Event) -> \(refusal) {
                     let state: \(refusal).State = switch self {
             \(arms.joined(separator: "\n"))
                     }
@@ -529,15 +533,39 @@ extension SwiftSyntaxEmitter {
             """
     }
 
-    /// One method per event on the combined state: it moves the phase that handles the event, and throws in the others.
+    /// A method of the combined state.
+    struct CombinedMethod {
+        let name: String
+        let doc: String
+        let list: [Parameter]
+        let moves: Bool
+        /// `async throws`, or empty.
+        let effects: String
+        let body: String
+    }
+
     func emitStateEnumEvents(for file: EmitPlan) -> String {
+        combinedMethods(in: file).map(emitCombinedMethod).joined(separator: "\n\n")
+    }
+
+    private func emitCombinedMethod(_ method: CombinedMethod) -> String {
+        """
+            /// \(method.doc)
+            public \(method.moves ? "mutating" : "borrowing") func \(method.name)(\(parameterList(method.list)))\(method.effects.isEmpty ? "" : " \(method.effects)") {
+        \(method.body)
+            }
+        """
+    }
+
+    /// One method per event on the combined state: it moves the phase that handles the event, and throws in the others.
+    func combinedMethods(in file: EmitPlan) -> [CombinedMethod] {
         var handledByMoving: [EventDecl] = []
         for (state, children) in erasedOrigins(in: file) {
             for transition in children.flatMap({ candidates(state, $0.0, in: file) }) where transition.arrow == .standard {
                 if case .event(let event) = transition.event, !handledByMoving.contains(event) { handledByMoving.append(event) }
             }
         }
-        let sent = sentEvents(in: file).map { event -> String in
+        let sent = sentEvents(in: file).map { event -> CombinedMethod in
             var list = event.params
             let moves = handledByMoving.contains(event)
             let arms = erasedSwitch(fallback: "throw _refusal(of: .\(event.name))", in: file) { state, child, origin in
@@ -551,7 +579,7 @@ extension SwiftSyntaxEmitter {
             }
             return combinedMethod(event.name, list: list, moves: moves, arms: arms, in: file)
         }
-        return (sent + automaticMoves(in: file)).joined(separator: "\n\n")
+        return sent + automaticMoves(in: file)
     }
 
     /// Runs a phase's own method on a duplicate, so that a failure leaves the original.
@@ -572,24 +600,20 @@ extension SwiftSyntaxEmitter {
     private func combinedMethod(
         _ name: String, list: [Parameter], moves: Bool, arms: String, doc: String? = nil,
         effects: String = "async throws", in file: EmitPlan
-    ) -> String {
+    ) -> CombinedMethod {
         let doc = doc ?? """
             Sends `\(name)`\(moves ? "" : ", which never changes the phase"). Throws `\(refusalTypeName(for: file.machineName))` in a phase that doesn't handle it.
             """
         let body = moves
             ? ["        let _next: \(stateEnumTypeName(for: file.machineName))", arms, "        self = _next"] : [arms]
-        return """
-                /// \(doc)
-                public \(moves ? "mutating" : "borrowing") func \(name)(\(parameterList(list))) \(effects) {
-            \(body.joined(separator: "\n"))
-                }
-            """
+        return CombinedMethod(
+            name: name, doc: doc, list: list, moves: moves, effects: effects, body: body.joined(separator: "\n"))
     }
 
     /// `autoTransition()`, `startTimer(onFire:)` and the timed transitions, for whichever phase the machine is in.
-    private func automaticMoves(in file: EmitPlan) -> [String] {
+    private func automaticMoves(in file: EmitPlan) -> [CombinedMethod] {
         let all = file.transitionStmts + file.compoundStates.flatMap(\.innerTransitions)
-        var methods: [String] = []
+        var methods: [CombinedMethod] = []
 
         if all.contains(where: { $0.event == .always }) {
             var list: [Parameter] = []
@@ -610,14 +634,10 @@ extension SwiftSyntaxEmitter {
             timerDestinations(of: origin.name, in: file).isEmpty
                 ? nil : ["_next = \(origin.wrap("_machine._copy().startTimer(onFire: onFire)"))"]
         }
-        methods.append("""
-                /// Starts the timer of the current phase. Does nothing in a phase without one.
-                public mutating func startTimer(onFire: @escaping @Sendable () async -> Void) {
-                    let _next: \(stateEnumTypeName(for: file.machineName))
-            \(starts)
-                    self = _next
-                }
-            """)
+        methods.append(combinedMethod(
+            "startTimer", list: [Parameter(label: "onFire", typeExpr: "@escaping @Sendable () async -> Void")], moves: true,
+            arms: starts, doc: "Starts the timer of the current phase. Does nothing in a phase without one.", effects: "",
+            in: file))
         for name in destinations {
             var list: [Parameter] = []
             let method = "to\(typeName(from: name))"
@@ -657,7 +677,7 @@ extension SwiftSyntaxEmitter {
         }
         guard !order.isEmpty else { return "" }
 
-        let methods = order.map { method -> String in
+        let methods = order.map { method -> CombinedMethod in
             let reactions = groups[method] ?? []
             let moves = reactions.contains { $0.arrow == .standard && $0.destination != nil }
             var list: [Parameter] = []
@@ -687,7 +707,7 @@ extension SwiftSyntaxEmitter {
         }
         return """
             extension \(stateEnumTypeName(for: file.machineName)) {
-            \(methods.joined(separator: "\n\n"))
+            \(methods.map(emitCombinedMethod).joined(separator: "\n\n"))
             }
             """
     }
