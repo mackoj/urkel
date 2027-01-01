@@ -20,7 +20,6 @@ This page explains how Urkel is organized internally, how `.urkel` input flows t
   - `Sources/UrkelCLI/UrkelCLI.swift` (`generate`, `watch`)
   - `Plugins/UrkelPlugin/UrkelPlugin.swift` (build-tool plugin, DerivedData outputs)
   - `Plugins/UrkelGenerate/UrkelGenerate.swift` (command plugin, package write-back)
-  - `UrkelLanguageServer.swift` + `Sources/UrkelLSP/main.swift` (LSP support)
 
 ## End-to-end generation flow
 
@@ -68,7 +67,7 @@ Produces:
 - transition extensions with `consuming` methods
 - combined state wrapper (`MachineNameState`)
 - runtime helpers (`RuntimeContext` bridge, runtime stream helper, runtime builder)
-- dependency client wiring (`DependencyKey`, `DependencyValues` accessor)
+- optional swift-dependencies wiring (`DependencyKey`, `DependencyValues` accessor)
 
 ### `TemplateCodeEmitter`
 
@@ -106,26 +105,13 @@ flowchart LR
 - Command plugin can write generated files into the package directory.
 - `UrkelWatchService` repeatedly snapshots `.urkel` files and re-invokes generation on changes.
 
-## LSP architecture
-
-`UrkelLanguageServer` reuses parser/validator and exposes editor features:
-
-- diagnostics (parse + semantic validation)
-- completion
-- hover
-- formatting (`UrkelParser.print`)
-- code actions
-- semantic tokens
-
-Transport and JSON-RPC wiring lives in `Sources/UrkelLSP/main.swift`.
-
 ## Where to make changes
 
 - **Grammar changes**: `UrkelParser.swift`, `MachineAST.swift`, validator updates, parser tests.
 - **Swift runtime output changes**: `SwiftCodeEmitter.swift`, emitter/snapshot tests.
 - **Template output changes (Kotlin/custom)**: `MachineAST+TemplateContext.swift`, `TemplateCodeEmitter.swift`, template files/tests.
 - **CLI/plugin behavior**: `UrkelCLI.swift`, plugin files, integration tests.
-- **Editor tooling**: `UrkelLanguageServer.swift` and LSP entrypoint.
+- **Editor tooling and visualizer**: the [urkel-tools](https://github.com/mackoj/urkel-tools) repository.
 
 ## Backward-compatibility notes
 

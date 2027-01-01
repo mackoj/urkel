@@ -6,10 +6,8 @@ language features. The examples also serve as a stress-test of the DSL — known
 gaps and design questions are documented inline with `# DSL GAP:` comments and
 summarised at the bottom of this file.
 
-> **Note:** These examples target the v2 DSL specification defined in
-> [`../../userstories/`](../../userstories/README.md). Not all constructs are
-> implemented in the current generator. See the build status of each example
-> in the table below.
+> **Note:** `swift test --package-path Examples/Showcase` generates the machines in `Sources/Showcase`, compiles them
+> and runs some of them. The machines in `Planned/` use constructs the validator still rejects, so nothing builds them.
 
 ---
 
@@ -25,12 +23,14 @@ summarised at the bottom of this file.
 | `auth.urkel` | Auth | `after()` refresh timer, output event, guard on network |
 | `folder-watch.urkel` | FolderWatch | `init` params, output events, producer lifecycle |
 | `price-ticker.urkel` | PriceTicker | Multiple output events, reconnect loop |
-| `media-player.urkel` | MediaPlayer | Compound states, `@history`, history target |
+| `player.urkel` | Player | Compound state, guard, state data, `after()`, `-*>` handler |
+| `Planned/media-player.urkel` | MediaPlayer | Compound states, `@history`, history target |
 | `ble-peripheral.urkel` | BLEPeripheral | `init` params, reconnect with `after()`, output event |
 | `ble-scale.urkel` | Scale | `@import`, `=>` fork, `@on` reactive, `@on X, OwnState` |
-| `ble-heart-rate.urkel` | HeartRate | Composition + output events, compound `@on` condition |
-| `elevator.urkel` | Elevator | Compound state, `@history`, `after()` auto-close |
-| `checkout.urkel` | Checkout | Sequential wizard, guards, `final` with output, progress output |
+| `Planned/ble-heart-rate.urkel` | HeartRate | Composition + output events, compound `@on` condition |
+| `Planned/elevator.urkel` | Elevator | Compound state, `@history`, `after()` auto-close |
+| `checkout.urkel` | Checkout | The README's example: context threading |
+| `Planned/checkout.urkel` | Checkout | Sequential wizard, guards, `final` with output, progress output |
 | `vending-machine.urkel` | VendingMachine | Complementary guards on same event, coin accumulation |
 | `print-job.urkel` | PrintJob | `@parallel`, `region`, `@on P::done`, `@on P.Region::State` |
 | `ble-blender.urkel` | BLEBlender | Large flat FSM, `@import`, speed changes via `-*>` |

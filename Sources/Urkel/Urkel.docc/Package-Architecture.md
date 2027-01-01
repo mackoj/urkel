@@ -12,8 +12,6 @@ graph TD
         SParsing["swift-parsing"]
         SSwiftSyntax["swift-syntax\n(SwiftSyntax · SwiftSyntaxBuilder · SwiftParser)"]
         SMustache["swift-mustache"]
-        SDeps["swift-dependencies"]
-        SLSP["LanguageServerProtocol\n+ JSONRPC"]
         SAP["swift-argument-parser"]
         SSnap["swift-snapshot-testing"]
     end
@@ -23,14 +21,12 @@ graph TD
         Parser["UrkelParser\nParser · Printer · Round-trip tests"]
         Validation["UrkelValidation\nSemantic checks"]
         EmitSwift["UrkelEmitterSwift\nSwift typestate codegen\nvia SwiftSyntax"]
-        EmitMustache["UrkelEmitterMustache\nMustache template renderer\nswift · kotlin · visualizer.html"]
-        Visualize["UrkelVisualize\nGraphJSON builder\nfor vis.js visualizer"]
-        Umbrella["Urkel  (umbrella)\nOrchestration · Config\nWatch service · LSP server"]
+        EmitMustache["UrkelEmitterMustache\nMustache template renderer\nswift · kotlin"]
+        Umbrella["Urkel  (umbrella)\nOrchestration · Config\nWatch service"]
     end
 
     subgraph bins["Executables and plugins"]
-        CLI["UrkelCLI\ngenerate · watch\nvisualize · paths"]
-        LSP["UrkelLSP\nLSP server binary"]
+        CLI["UrkelCLI\ngenerate · watch\nvalidate"]
         BTP["UrkelPlugin\nSPM build-tool plugin"]
         CMD["UrkelGenerate\nSPM command plugin"]
     end
@@ -43,10 +39,6 @@ graph TD
     SParsing    --> Parser
     SSwiftSyntax --> EmitSwift
     SMustache   --> EmitMustache
-    SDeps       --> Umbrella
-    SLSP        --> Umbrella
-    SLSP        --> LSP
-    JSONRPC     --> LSP
     SAP         --> CLI
     SSnap       --> Tests
 
@@ -55,7 +47,6 @@ graph TD
     AST --> Validation
     AST --> EmitSwift
     AST --> EmitMustache
-    AST --> Visualize
     AST --> Umbrella
 
     Parser      --> Umbrella
@@ -65,8 +56,6 @@ graph TD
 
     %% umbrella → executables
     Umbrella --> CLI
-    Umbrella --> LSP
-    Visualize --> CLI
 
     %% CLI → plugins
     CLI --> BTP
@@ -79,7 +68,6 @@ graph TD
     Validation   --> Tests
     EmitSwift    --> Tests
     EmitMustache --> Tests
-    Visualize    --> Tests
     CLI          --> Tests
 ```
 
@@ -96,7 +84,6 @@ flowchart LR
         V["UrkelValidation\nsemantic checks"]
         ES["UrkelEmitterSwift\nSwiftSyntax-based codegen"]
         EM["UrkelEmitterMustache\nMustache template render"]
-        VIS["UrkelVisualize\nGraphJSON builder"]
     end
 
     file --> P
@@ -104,15 +91,11 @@ flowchart LR
     A    --> V
     V    -->|valid| ES
     V    -->|valid| EM
-    A    --> VIS
 
     ES  --> swift[".swift\ntypestate interface"]
     EM  --> kotlin[".kt\n(kotlin.mustache)"]
     EM  --> custom["custom output\n(your.mustache)"]
 
-    VIS --> gj["GraphJSON\n(JSON context)"]
-    gj  --> EM
-    EM  --> html[".html\ninteractive visualizer\n(visualizer.html.mustache)"]
 ```
 
 The rule is simple:
@@ -120,7 +103,7 @@ The rule is simple:
 | Target output | Emitter |
 |---|---|
 | Swift (compiled typestate code) | `UrkelEmitterSwift` via SwiftSyntax |
-| Everything else (Kotlin, HTML, custom) | `UrkelEmitterMustache` via a `.mustache` template |
+| Everything else (Kotlin, custom) | `UrkelEmitterMustache` via a `.mustache` template |
 
 Adding a new output language only requires dropping a new `.mustache` file into `Sources/UrkelEmitterMustache/Templates/` — no Swift code changes needed.
 
@@ -130,10 +113,9 @@ Adding a new output language only requires dropping a new `.mustache` file into 
 flowchart LR
     Dev["Developer"]
 
-    Dev --> CLI["UrkelCLI\ngenerate · watch\nvisualize · paths"]
+    Dev --> CLI["UrkelCLI\ngenerate · watch\nvalidate"]
     Dev --> BTP["UrkelPlugin\nSPM build-tool plugin\n(DerivedData outputs)"]
     Dev --> CMD["UrkelGenerate\nSPM command plugin\n(writes back to package)"]
-    Dev --> LSP["UrkelLSP\nLSP server\n(VS Code extension)"]
 
     CLI --> GEN["Urkel pipeline"]
     BTP --> GEN
@@ -142,13 +124,11 @@ flowchart LR
     GEN --> DD["DerivedData\nbuild-tool plugin output"]
     GEN --> PKG["Package source tree\ncommand plugin · CLI"]
 
-    LSP --> Parser["UrkelParser\ndiagnostics · completion\nhover · formatting · tokens"]
 ```
 
 - **`UrkelPlugin`** is a build-tool plugin — it writes generated files to the plugin work directory inside DerivedData. Files are recompiled on every build but never checked in.
 - **`UrkelGenerate`** is a command plugin — it writes generated files directly into the package source tree. Run once; check the result in to version control.
-- **`UrkelCLI`** exposes `generate`, `watch`, `visualize`, and `paths` subcommands for use outside of Xcode or SPM.
-- **`UrkelLSP`** is a standalone LSP server binary consumed by the `urkel-vscode-lang` VS Code extension.
+- **`UrkelCLI`** exposes `generate`, `watch` and `validate` subcommands for use outside of Xcode or SPM.
 
 ## Bundled Mustache templates
 
@@ -156,7 +136,6 @@ flowchart LR
 |---|---|---|
 | `swift.mustache` | `--lang swift` (template mode) | Swift source (alternative to emitter) |
 | `kotlin.mustache` | `--lang kotlin` | Kotlin source |
-| `visualizer.html.mustache` | `urkel visualize` CLI command | Self-contained HTML+JS visualizer |
 
 ## Where to make changes
 
@@ -166,8 +145,8 @@ flowchart LR
 | AST node types | `Sources/UrkelAST/`, `UrkelParser`, `UrkelValidation`, emitters |
 | Swift typestate output | `Sources/UrkelEmitterSwift/` |
 | Mustache template output | `Sources/UrkelEmitterMustache/Templates/*.mustache` |
-| HTML visualizer appearance | `Sources/UrkelEmitterMustache/Templates/visualizer.html.mustache` (no recompile needed) |
-| Graph data (nodes/edges) | `Sources/UrkelVisualize/GraphJSON.swift` |
 | CLI commands | `Sources/UrkelCLI/UrkelCLI.swift` |
 | Semantic validation rules | `Sources/UrkelValidation/` |
-| LSP / editor features | `Sources/UrkelLSP/`, `Sources/Urkel/UrkelLanguageServer.swift` |
+
+The language server, the visualizer, path listing and test stubs are in
+[urkel-tools](https://github.com/mackoj/urkel-tools), which depends on this package.

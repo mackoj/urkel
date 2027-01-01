@@ -6,16 +6,17 @@ Read during review. The mechanical rules are enforced by `swift test --package-p
 ## Module layering
 
 - **One job per module.** `UrkelAST` (plain data, no dependencies) → `UrkelParser` (swift-parsing) →
-  `UrkelValidation` → `UrkelEmitterSwift` (swift-syntax) / `UrkelEmitterMustache` (swift-mustache) /
-  `UrkelVisualize`. The umbrella `Urkel` module orchestrates them and owns configuration, the generator, the watch
-  service and the language server; `UrkelCLI`, `UrkelLSP` and the plugins sit on top.
+  `UrkelValidation` → `UrkelEmitterSwift` (swift-syntax) / `UrkelEmitterMustache` (swift-mustache).
+  The umbrella `Urkel` module orchestrates them and owns configuration, the generator and the watch service;
+  `UrkelCLI` and the plugins sit on top. Editor and visualization tools belong to
+  [urkel-tools](https://github.com/mackoj/urkel-tools).
 - **Imports follow `Package.swift`.** A module imports only Foundation and the dependencies its target declares. A
   sibling never imports a sibling (validation does not parse; the emitter does not validate).
 - **Swift output goes through `UrkelEmitterSwift`; every other language through a Mustache template.**
 
 ## Pure pipeline
 
-- **Text in, values out.** The AST, parser, validator, Swift emitter and visualiser take a `String` or a `UrkelFile`
+- **Text in, values out.** The AST, parser, validator, Swift emitter take a `String` or a `UrkelFile`
   and return a value. They read no files, spawn no processes, read no clock and never `print`. File system work
   belongs to `UrkelGenerator`, `UrkelConfiguration` and the CLI.
 - **Deterministic output.** The same `.urkel` source produces byte-identical Swift. Order comes from the source
@@ -26,7 +27,9 @@ Read during review. The mechanical rules are enforced by `swift test --package-p
 - **Throw, don't trap.** Parse failures throw `UrkelParseError` with a line; semantic problems are `Diagnostic`s
   with a `DiagnosticCode`; emitter failures throw `SwiftSyntaxEmitterError`. No `try!`, `as!`, `fatalError` or
   `precondition` in library code: it runs inside a client's build, editor and tests.
-- **Generated code is checked.** The Swift emitter parses everything it writes with SwiftParser before returning it.
+- **Generated code is checked.** The Swift emitter parses everything it writes with SwiftParser before returning it,
+  and `Examples/Showcase` compiles and runs it: parsing alone does not catch type or ownership errors.
+- **Generated code needs only Foundation.** Anything else a client would have to depend on is opt-in.
 
 ## The AST is plain data
 

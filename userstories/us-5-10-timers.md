@@ -1,5 +1,9 @@
 # US-5.10: Timers
 
+> **Changed in 0.4.0.** `onFire` no longer receives the machine: a move-only value can't belong to both the timer and
+> the caller, so the code below never compiled. `startTimer(onFire: @Sendable () async -> Void)` notifies the owner, who
+> then calls `toGreen()`.
+
 ## Objective
 
 Emit Swift concurrency-based timer infrastructure for `after(duration)` delayed

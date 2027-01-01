@@ -1,7 +1,7 @@
 # Agent notes
 
 Urkel is a DSL and compiler: `.urkel` files describe state machines, and the compiler generates compile-time safe
-typestate Swift (`~Copyable` machines with `consuming` transitions) plus a swift-dependencies client. Products and
+typestate Swift (`~Copyable` machines with `consuming` transitions) that imports only Foundation. Products and
 their dependencies are in `Package.swift`; the language is in `userstories/grammar.ebnf` and
 `Sources/Urkel/Urkel.docc/Language-Spec.md`; usage is in `README.md`.
 
@@ -10,6 +10,8 @@ Read `CODING_STANDARDS.md` before writing code.
 ## Build and test
 
 - `swift build --build-tests` and `swift test`; one suite with `swift test --filter <Suite>`.
+- Generated code: `swift test --package-path Examples/Showcase` generates every showcase machine through the build
+  plugin, compiles it and runs it. Run it for any emitter change.
 - CI (`.github/workflows/ci.yml`) builds and tests on macOS, runs the architecture rules and builds the benchmarks.
 - Architecture rules: `swift test --package-path Architecture` (macOS only) runs the mechanical part of
   `CODING_STANDARDS.md` as [swift-llm-check](https://github.com/mackoj/swift-llm-check) rules, listed in
@@ -19,6 +21,13 @@ Read `CODING_STANDARDS.md` before writing code.
 - Benchmarks: `swift package --package-path Benchmarks benchmark`. A change made for speed or memory states its
   before and after in the pull request; a change to a hot path (parsing, validation, emission) checks it did not
   regress, including on the large synthetic machine. Measuring, comparing and profiling: `docs/performance.md`.
+
+## Related repositories
+
+- `urkel-tools`: language server and visualizer. It depends on this package's libraries.
+- `urkel-plugin`: `Plugins/UrkelPlugin` with a prebuilt `UrkelCLI`. Its release workflow takes an `urkel` tag and copies
+  the plugin from it: release it after each `urkel` release.
+- `urkel-vscode-lang`: the VS Code extension.
 
 ## Docs travel with code
 

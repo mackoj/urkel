@@ -5,7 +5,6 @@ The safest Urkel integration pattern is to treat generated Swift as read-only an
 ## Recommended layout
 
 - `Sources/MyFeature/MyFeature.urkel`
-- `Sources/MyFeature/myfeature+Generated.swift`
 - `Sources/MyFeature/MyFeatureClient+Runtime.swift`
 - `Sources/MyFeature/MyFeatureClient+Live.swift`
 - `Sources/MyFeature/MyFeatureClient+Test.swift`
@@ -14,7 +13,7 @@ The safest Urkel integration pattern is to treat generated Swift as read-only an
 
 - Never manually edit the generated file.
 - Keep all runtime specifics in sidecars.
-- Refer to namespaced state markers (`MachineMachine.Idle`, `MachineMachine.Running`, `MachineMachine.Stopped`).
+- Refer to namespaced state markers (`MyFeaturePhase.Idle`, `MyFeaturePhase.Running`).
 - When the machine uses typed context, keep the sidecar context bridge aligned with the generated runtime shape.
 
 ## Migration checklist
@@ -24,6 +23,6 @@ The safest Urkel integration pattern is to treat generated Swift as read-only an
 3. Re-run the package tests.
 4. Only then consider the integration complete.
 
-If you need to customize the generated output, add a `urkel-config.json` or `.urkel-config.json` file next to the machine definition and set `template`, `language`, `outputExtension`, `outputDirectory`, or `outputFile` there instead of editing the generated file by hand.
+If you need to customize the generated output, add a `urkel-config.json` or `.urkel-config.json` file next to the machine definition and set `template`, `language`, `outputExtension` or `outputFolder` there instead of editing the generated file by hand.
 
 For build tool plugin integrations, the generated file is written to the plugin work directory in DerivedData. SwiftPM/Xcode sandboxing does not allow a build tool plugin to write directly into your package source tree during a build, so the file will not appear inside `Sources/...` unless you generate it through the `UrkelGenerate` command plugin or another manual flow with write access.

@@ -26,6 +26,8 @@ jobs:
         run: swift build --build-tests
       - name: Test
         run: swift test
+      - name: Generate, compile and run the showcase machines
+        run: swift test --package-path Examples/Showcase
       - name: Architecture rules
         run: swift test --package-path Architecture
       - name: Build benchmarks
@@ -47,3 +49,5 @@ jobs:
         run: swift build --build-tests
       - name: Test
         run: swift test
+      - name: Generate, compile and run the showcase machines
+        run: swift test --package-path Examples/Showcase

@@ -15,7 +15,7 @@ For cross-emitter generation, prefer emitter-specific configuration in `urkel-co
 ```json
 {
   "imports": {
-    "swift": ["Foundation", "Dependencies"],
+    "swift": ["MyModels"],
     "kotlin": ["kotlin.collections", "kotlin.io"]
   }
 }

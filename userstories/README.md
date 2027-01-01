@@ -98,6 +98,8 @@ construct, with source-range metadata for IDE tooling.
 
 ## Epic 4 — Visualization
 
+This epic lives in [urkel-tools](https://github.com/mackoj/urkel-tools).
+
 The visualizer renders any `.urkel` file as an interactive, live-updating
 statechart diagram in VS Code. It surfaces validator diagnostics as visual
 highlights, supports interactive simulation (step through transitions without
@@ -159,8 +161,8 @@ For `machine FolderWatch: FolderContext`:
 | In-place handler | `borrowing func seek(position: Double) async` |
 | Output event | `borrowing var progress: AsyncStream<Float>` |
 | Guarded transition | `consuming func checkout() async throws -> CheckoutState` |
-| Client | `FolderWatchClient: Sendable` with `@DependencyClient` |
-| Test support | `.noop`, `.fromRuntime(_:)`, `DependencyValues.folderWatch` |
+| Client | `FolderWatchClient: Sendable` |
+| Test support | `.noop`, `.fromRuntime(_:)`; `DependencyValues.folderWatch` with `dependencyClient` |
 
 ### Stories
 

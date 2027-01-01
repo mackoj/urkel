@@ -8,10 +8,10 @@ everything from the repository root.
 
 | Benchmark | Work |
 |---|---|
-| `Parse, showcase` | `UrkelParser.parse` on the 24 machines in `Examples/Showcase` |
+| `Parse, showcase` | `UrkelParser.parse` on the machines in `Examples/Showcase` |
 | `Parse, large` | The same on a synthetic 200-state machine (about 1,000 transitions, guards, actions, hooks, timers, state data, a compound state) |
 | `Validate, showcase` / `Validate, large` | `UrkelValidator.validate` on those ASTs |
-| `Emit Swift, showcase` / `Emit Swift, large` | `SwiftSyntaxEmitter().emit(file:)`: generating the three Swift files and parsing them back with SwiftParser |
+| `Emit Swift, showcase` / `Emit Swift, large` | `SwiftSyntaxEmitter().emit(file:)`: generating the Swift files and parsing them back with SwiftParser |
 | `Compile, showcase` | Parse, validate and emit, as the build plugin does per file |
 | `Format, showcase` | `UrkelParser().format(_:)`: parse and print canonically |
 
@@ -59,7 +59,7 @@ hooks run only while measuring, so the report leaves out samples inside them.
 
 ## What has paid off
 
-Measured on an M-series Mac, release build, p50:
+Measured for 0.3.1, on the 24 machines Showcase had then, on an M-series Mac, release build, p50:
 
 | Benchmark | Wall clock p50 (µs) | Mallocs p50 |
 |---|---|---|
@@ -89,3 +89,16 @@ tree of it.
   identifiers behave as before.
 - **Emission is now mostly SwiftParser.** About 70% of `Emit Swift, showcase` is parsing the generated files back to
   prove they are valid Swift. That check is the emitter's correctness guarantee, so it stays.
+
+## The 0.4.0 emitter
+
+0.4.0 made the generated Swift compile, which means writing more of it. Both versions on the 20 machines of today's
+Showcase, same Mac, release build, p50 wall clock (µs):
+
+| Benchmark | 0.3.1 | 0.4.0 |
+|---|---|---|
+| Emit Swift, showcase | 11,518 | 14,836 (1.29×) |
+| Compile, showcase | 12,337 | 15,753 (1.28×) |
+| Emit Swift, large | 417,333 | 417,333 (1×) |
+
+That is 0.79 ms per machine for parsing, validating and emitting. Parsing, validation and formatting did not change.
