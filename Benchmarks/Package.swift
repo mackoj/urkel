@@ -9,7 +9,7 @@ let package = Package(
     platforms: [.macOS(.v15)],
     dependencies: [
         .package(name: "urkel", path: ".."),
-        .package(url: "https://github.com/ordo-one/package-benchmark.git", from: "1.38.0"),
+        .package(url: "https://github.com/ordo-one/package-benchmark.git", from: "1.47.1"),
     ],
     targets: [
         .executableTarget(
