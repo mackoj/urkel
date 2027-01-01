@@ -62,6 +62,9 @@ false: set the ones you need.
 An action receives the values that every event triggering it carries. In `-*> seek(to: Double) / seek`, `seek` receives the
 `Double`. An action that a hook, a timer or `always` also runs receives none.
 
+A guard follows the same rule. In `Locked -> enterPin(pin: String) [pinCorrect] -> Unlocked`, `pinCorrect` receives the
+`String`.
+
 ## The client
 
 `CheckoutClient(context:effects:)` keeps the effects, and how to make a context when the machine has one. `start` takes

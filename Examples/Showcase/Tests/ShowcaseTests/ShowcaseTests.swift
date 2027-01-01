@@ -230,6 +230,17 @@ struct ShowcaseTests {
         #expect(await !log.items.contains("fired"))
     }
 
+    /// The guard decides with the value of the event.
+    @Test(arguments: [("1234", false), ("0000", true)])
+    func aGuardReceivesTheEventsValues(pin: String, alarmed: Bool) async throws {
+        var effects = DoorLockEffects()
+        effects.pinCorrect = { pin in pin == "1234" }
+        var lock = DoorLockState(DoorLockClient(effects: effects).start())
+        try await lock.enterPin(pin: pin)
+        let isAlarmed = lock.withAlarmed { _ in true } ?? false
+        #expect(isAlarmed == alarmed)
+    }
+
     // MARK: - @pure
 
     /// A pure machine is a value: it goes in a dictionary, and a copy lives its own life.

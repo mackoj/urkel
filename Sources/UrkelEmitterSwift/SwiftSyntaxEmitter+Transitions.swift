@@ -283,7 +283,11 @@ extension SwiftSyntaxEmitter {
                 """]
         }
 
-        let context = file.contextType == nil ? "" : "_context"
+        func check(_ name: String) -> String {
+            let condition = file.guard(name)
+            let arguments = (file.contextType == nil ? [] : ["_context"]) + condition.params.map(\.label)
+            return "await _effects.\(condition.name)(\(arguments.joined(separator: ", ")))"
+        }
         var lines: [String] = []
         var hasElse = false
         for (transition, next) in moves where !hasElse {
@@ -293,9 +297,9 @@ extension SwiftSyntaxEmitter {
             let statements = body.statements + ["\(pad)return \(body.destination.wrap(body.machine))"]
             switch transition.guard {
             case .named(let guardName):
-                lines.append("        if await _effects.\(file.guard(guardName).name)(\(context)) {")
+                lines.append("        if \(check(guardName)) {")
             case .negated(let guardName):
-                lines.append("        if !(await _effects.\(file.guard(guardName).name)(\(context))) {")
+                lines.append("        if !(\(check(guardName))) {")
             case .else, nil:
                 hasElse = true
             }

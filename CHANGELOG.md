@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### Breaking
+
+- **Guards receive the values of their events**, as actions do: those that every event using the guard carries. In
+  `Locked -> enterPin(pin: String) [pinCorrect] -> Unlocked`, `pinCorrect` receives the PIN. Add the parameter to the
+  closures of such guards: `effects.pinCorrect = { pin in … }`, or `{ _ in … }` to ignore it.
+
 ### Added
 
 - **`machine Subscription @pure`**, for a machine that only moves between states. Its transitions are synchronous, it has no

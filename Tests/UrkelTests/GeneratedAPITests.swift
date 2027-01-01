@@ -228,6 +228,26 @@ struct GeneratedAPITests {
         #expect(!files.client.contains("import"))
     }
 
+    @Test(
+        "A guard receives what every event using it carries",
+        arguments: [
+            ("Idle -> send(pin: String) [ok] -> Done", "(_ pin: String) async -> Bool", "if await _effects.ok(pin)"),
+            ("Idle -> send(pin: String) [!ok] -> Done", "(_ pin: String) async -> Bool", "if !(await _effects.ok(pin))"),
+            (
+                "Idle -> send(pin: String, at: Int) [ok] -> Done\n  Sending -> retry(pin: String) [ok] -> Done",
+                "(_ pin: String) async -> Bool", "if await _effects.ok(pin)"
+            ),
+            (
+                "Idle -> send(pin: String) [ok] -> Done\n  Sending -> always [ok] -> Done",
+                "() async -> Bool", "if await _effects.ok()"
+            ),
+        ])
+    func guardValues(transitions: String, type: String, call: String) throws {
+        let files = try Self.emit(Self.machine("  \(transitions)"))
+        #expect(files.client.contains("public var ok: @Sendable \(type)"))
+        #expect(files.stateMachine.contains(call))
+    }
+
     // MARK: - @pure
 
     private static func pure(_ transitions: String, header: String = "@pure", hooks: String = "") -> String {

@@ -142,7 +142,7 @@ was and you can try again.
 | `machine Subscription @pure` | No effects at all: see [Machines without effects](#machines-without-effects) |
 | `init(url: URL) Idle` | Parameters of the client's `start` |
 | `state(reason: String) Broken` | A `borrowing` property that exists in that phase only |
-| `Paused -> resume [allowed] -> Playing` | Returns the combined `PlayerState` enum to switch on; a false guard keeps the phase |
+| `Paused -> resume [allowed] -> Playing` | Returns the combined `PlayerState` enum to switch on; a false guard keeps the phase. `allowed` receives the values of the event |
 | `[else]` | The branch taken when no other guard matched |
 | `/ track`, `@entry X / a`, `@exit X / b` | Actions, run once the transition has succeeded. `track` receives the values of the event |
 | `Active -*> seek(to: Double) / seek` | A `borrowing` method: runs the action, stays in the phase |
@@ -207,8 +207,8 @@ These are part of the language, and an error when you generate Swift, which says
 - Several `after(…)` in one state, `after(…)` in a compound state or its children, and guards on timers or on `-*>`.
 - Data on a nested state, and arguments in `=> Sub.init(…)`.
 
-The machines waiting on them are in [`Examples/Showcase/Planned`](Examples/Showcase/Planned). Two more things to know:
-guards don't receive the event's values, and `@invariants` are parsed but not checked.
+The machines waiting on them are in [`Examples/Showcase/Planned`](Examples/Showcase/Planned). `@invariants` are
+parsed but not checked.
 
 ## When to use it
 

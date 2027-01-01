@@ -125,17 +125,12 @@ extension SwiftSyntaxEmitter {
             }
             self.actions = actions
 
+            let (guardNames, guardParams) = Self.guards(in: allTransitions)
             var guards: [String: Effect] = [:]
-            for t in allTransitions {
-                switch t.guard {
-                case .named(let name), .negated(let name):
-                    guard guards[name] == nil else { continue }
-                    let effect = Effect(name: unique(name, suffix: "Guard"), kind: .guard, params: [])
-                    guards[name] = effect
-                    effects.append(effect)
-                case .else, nil:
-                    break
-                }
+            for name in guardNames {
+                let effect = Effect(name: unique(name, suffix: "Guard"), kind: .guard, params: guardParams[name] ?? [])
+                guards[name] = effect
+                effects.append(effect)
             }
             self.guards = guards
             self.effects = effects
@@ -176,25 +171,38 @@ extension SwiftSyntaxEmitter {
         private static func actions(in file: UrkelFile, transitions: [TransitionStmt])
             -> (names: [String], params: [String: [Parameter]])
         {
+            var uses = transitions.map { ($0.action?.actions ?? [], $0.event.values) }
+            uses += file.entryExitHooks.map { ($0.actions, []) }
+            uses += file.reactiveStmts.map { ($0.action?.actions ?? [], []) }
+            return commonValues(uses)
+        }
+
+        /// Every guard, in the order of first use, with the values it receives: the same rule as for actions.
+        private static func guards(in transitions: [TransitionStmt]) -> (names: [String], params: [String: [Parameter]]) {
+            commonValues(transitions.map { t in
+                switch t.guard {
+                case .named(let name), .negated(let name): ([name], t.event.values)
+                case .else, nil: ([], [])
+                }
+            })
+        }
+
+        /// The names in the order of first use, and the values that all the uses of each have in common.
+        private static func commonValues(_ uses: [(names: [String], values: [Parameter])])
+            -> (names: [String], params: [String: [Parameter]])
+        {
             var names: [String] = []
             var params: [String: [Parameter]] = [:]
-            func use(_ actions: [String], with values: [Parameter]) {
-                for action in actions {
-                    if let known = params[action] {
-                        params[action] = known.filter(values.contains)
+            for use in uses {
+                for name in use.names {
+                    if let known = params[name] {
+                        params[name] = known.filter(use.values.contains)
                     } else {
-                        names.append(action)
-                        params[action] = values
+                        names.append(name)
+                        params[name] = use.values
                     }
                 }
             }
-            for t in transitions {
-                var values: [Parameter] = []
-                if case .event(let event) = t.event { values = event.params }
-                use(t.action?.actions ?? [], with: values)
-            }
-            for hook in file.entryExitHooks { use(hook.actions, with: []) }
-            for reaction in file.reactiveStmts { use(reaction.action?.actions ?? [], with: []) }
             return (names, params)
         }
 
@@ -297,5 +305,12 @@ extension SwiftSyntaxEmitter {
             let source: String
             let event: String
         }
+    }
+}
+
+extension EventOrTimer {
+    /// The values an event carries. A timer and `always` carry none.
+    fileprivate var values: [Parameter] {
+        if case .event(let event) = self { event.params } else { [] }
     }
 }
