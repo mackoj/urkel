@@ -2,7 +2,7 @@
 ## Demonstrates: sequential state flow with guards, [else] fallback,
 ##               final state with typed output, * wildcard cancel,
 ##               output event for wizard progress, after() payment timeout.
-machine Checkout
+machine CheckoutWizard
 
 @states
   init  Cart
@@ -33,7 +33,7 @@ machine Checkout
   Review     -> back                        -> Payment
 
   Processing -> orderConfirmed(orderId: String) -> Confirmed
-  Processing -> orderFailed(error: Error)       -> Error
+  Processing -> orderFailed(error: any Error)   -> Error
   Processing -> after(60s)                      -> Error    # payment timeout
 
   Error      -> retry                           -> Processing
@@ -41,7 +41,7 @@ machine Checkout
 
   * -> cancel -> Cancelled
 
-  Checkout   -*> stepProgress(step: Int, total: Int)         # output: wizard progress stream
+  *          -*> stepProgress(step: Int, total: Int)         # output: progress, one stream per step
 
 @invariants
   ## The happy path completes

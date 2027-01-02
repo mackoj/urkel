@@ -641,6 +641,47 @@ struct ShowcaseTests {
         #expect(floors == [1, 2, 3])
     }
 
+    @Test(.timeLimit(.minutes(1))) func theCheckoutWizardGoesFromTheCartToTheOrder() async throws {
+        let log = Log()
+        var effects = CheckoutWizardEffects()
+        effects.hasItems = { true }
+        effects.isAddressValid = { true }
+        effects.isPaymentValid = { true }
+        effects.showLoadingOverlay = { await log.add("show") }
+        effects.hideLoadingOverlay = { await log.add("hide") }
+        effects.stepProgress = { AsyncStream { $0.yield((step: 1, total: 4)) } }
+        var wizard = CheckoutWizardState(CheckoutWizardClient(effects: effects).start())
+
+        // Every step sends its progress: the stream of one step ends when the wizard leaves it.
+        for await progress in try wizard.stepProgress() {
+            #expect(progress == (step: 1, total: 4))
+            try await wizard.proceed()
+        }
+        var address = try wizard.stepProgress().makeAsyncIterator()
+        #expect(await address.next()?.total == 4)
+        try await wizard.proceed()
+        #expect(await address.next() == nil)
+
+        try await wizard.proceed()
+        try await wizard.confirm()
+        try await wizard.orderFailed(error: Offline())
+        try await wizard.retry()
+        try await wizard.orderConfirmed(orderId: "42")
+        #expect(wizard.withConfirmed { $0.orderId } == "42")
+        #expect(await log.items == ["show", "hide", "show", "hide"])
+        #expect(throws: CheckoutWizardRefusal(event: .stepProgress, state: .confirmed)) { _ = try wizard.stepProgress() }
+    }
+
+    @Test func theCheckoutWizardStaysOnAnEmptyCart() async throws {
+        var effects = CheckoutWizardEffects()
+        effects.hasItems = { false }
+        var wizard = CheckoutWizardState(CheckoutWizardClient(effects: effects).start())
+        try await wizard.proceed()
+        #expect(wizard.withCart { _ in true } == true)
+        try await wizard.cancel()
+        #expect(wizard.withCancelled { _ in true } == true)
+    }
+
     @Test func namesThatSwiftReservesWork() async throws {
         let log = Log()
         var effects = PlaylistEffects()

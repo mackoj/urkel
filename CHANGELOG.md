@@ -20,6 +20,8 @@
 
 - A transition written outside the braces from a nested state's short name generated an event that was always refused.
 - An unknown state in a transition between nested states, or in `@on`, is an error. It was accepted.
+- `@on` with a sub-machine or a region that the file doesn't declare is an error. It generated a method that nothing called.
+- `=> Scanner.init` on a transition inside a nested state generated Swift that didn't compile. Without `@import Scanner`, it is an error.
 - `@history` on a state without nested states, and `.History` of a state without `@history`, are errors that say why.
 - A comment after the brace of a state with nested ones, `state Open {  # note`, hid all its nested states.
 

@@ -164,7 +164,7 @@ A transition runs its effect, then the `@exit` hooks, the actions and the `@entr
 rest runs. A typed machine was consumed, so it is gone; a combined state stays in its phase.
 
 The full syntax is in [`grammar.ebnf`](userstories/grammar.ebnf) and
-[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 26
+[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 27
 machines that CI generates, compiles and runs.
 
 ### Listen to a machine
@@ -182,6 +182,8 @@ for await pct in try state.progress() { show(pct) }
 The loop ends when the machine leaves `Active` or is released, and goes on while it moves between the nested states. Each
 listener asks for a stream of its own. In another phase, `progress()` throws `MediaPlayerRefusal`. Without a source, the loop ends at once.
 Several values arrive as a tuple, and the source receives the context when the machine has one.
+
+`* -*> progress(pct: Float)` sends from every state that isn't final. Each state has its own stream: ask for the next one after a move.
 
 ### Machines without effects
 
@@ -281,17 +283,28 @@ machine is in the same state and you can try again. Timers stay yours to start, 
 `CheckoutModel` needs macOS 14, iOS 17, tvOS 17 or watchOS 10, and imports `Observation`, which comes with Swift. A
 `@pure` machine doesn't need a model: keep its state in `@State`.
 
-### What doesn't work yet
+### What works and what is planned
 
-These are part of the language, and an error when you generate Swift, which says what to write instead:
+Everything in [the table above](#the-language) works. The rest of the language is an error that says what to write instead, except
+`@invariants`:
 
-- **`@parallel` regions**.
-- Dotted references to a child of a sub-machine, and history in a `@pure` machine.
-- `after(…)` with different durations in one state, and guards on `-*>`.
-- More than one level of nested states, and arguments in `=> Sub.init(…)`.
+| Construct | Read | Swift | Planned for |
+|---|---|---|---|
+| States, events, guards, actions, hooks, `always`, `*` | yes | yes | |
+| `@pure`, `@snapshot`, `@observable` | yes | yes | |
+| One level of nested states, with data, timers and `@history` | yes | yes | |
+| Output events, `-*>` without an action | yes | yes | |
+| Timers, and several with the same duration and guards | yes | yes | |
+| Timers with different durations in one state | yes | error | 0.7.0 |
+| States nested more than one level deep | error | error | 0.7.0 |
+| `@import Sub`, `=> Sub.init`, `@on Sub::State` | yes | yes | |
+| Arguments in `=> Sub.init(…)` | yes | error | 0.8.0 |
+| A nested state of a sub-machine, `@on Sub::State.Child` | error | error | 0.8.0 |
+| `@parallel` regions, and `@on` a region | yes | error | 0.9.0 |
+| `@invariants` | yes | not checked | 1.0.0 |
+| `@history` in a `@pure` machine, guards on `-*>` | yes | error | no version yet |
 
-The machines waiting on them are in [`Examples/Showcase/Planned`](Examples/Showcase/Planned). `@invariants` are
-parsed but not checked.
+The machines waiting on them are in [`Examples/Showcase/Planned`](Examples/Showcase/Planned).
 
 ## When to use it
 
