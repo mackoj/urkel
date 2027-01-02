@@ -469,6 +469,18 @@ struct GeneratedAPITests {
         #expect(UrkelValidator.validate(file).isEmpty)
     }
 
+    @Test("The output of '*' is the machine's, except in a state that sends its own")
+    func machineOutputs() throws {
+        let machine = try Self.emit(Self.nested(
+            "Idle -> load -> Active\n  Active -> stop -> Stopped\n  * -*> level(db: Float)\n  Idle -*> level(db: Float)")).stateMachine
+        #expect(machine.contains("_outputs?.stream(_effects.level())"))
+        #expect(machine.contains("_outputsUntilFinal?.stream(_effects.level())"))
+        #expect(machine.contains("_outputsUntilFinal: _outputsUntilFinal"))
+        #expect(machine.contains("_outputsUntilFinal?.finish()"))
+        #expect(machine.contains("until the machine reaches a final state."))
+        #expect(machine.contains("until the machine leaves `Idle`."))
+    }
+
     @Test func historyReturnsTheCombinedState() throws {
         let source = Self.nested("Idle -> resume -> Active.History").replacingOccurrences(of: "Active {", with: "Active @history {")
         let machine = try Self.emit(source).stateMachine

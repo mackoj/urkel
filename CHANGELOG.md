@@ -14,6 +14,7 @@
   `startSignedInTimer(onFire:)`, runs on while the machine moves inside the parent.
 - **Output events** (#11): `Active -*> progress(pct: Float)`, without an action, is a stream that lasts as long as `Active`. Set its
   source, `effects.progress = { player.progressStream() }`, and read it with `for await pct in try state.progress()`.
+  Written on `*`, it lasts until a final state.
 - **Guards on timers**: `Dimmed -> after(5s) [isPlaying] -> Reading` generates `timerFired()`, which asks the guards.
 
 ### Fixed

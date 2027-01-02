@@ -183,7 +183,8 @@ The loop ends when the machine leaves `Active` or is released, and goes on while
 listener asks for a stream of its own. In another phase, `progress()` throws `MediaPlayerRefusal`. Without a source, the loop ends at once.
 Several values arrive as a tuple, and the source receives the context when the machine has one.
 
-`* -*> progress(pct: Float)` sends from every state that isn't final. Each state has its own stream: ask for the next one after a move.
+`* -*> progress(pct: Float)` sends from the whole machine: the loop goes on from state to state and ends at a final one. A state that
+sends `progress` itself, with `Active -*> progress(pct: Float)`, keeps its own.
 
 ### Machines without effects
 
@@ -295,8 +296,8 @@ Everything in [the table above](#the-language) works. The rest of the language i
 | One level of nested states, with data, timers and `@history` | yes | yes | |
 | Output events, `-*>` without an action | yes | yes | |
 | Timers, and several with the same duration and guards | yes | yes | |
-| Timers with different durations in one state | yes | error | 0.7.0 |
-| States nested more than one level deep | error | error | 0.7.0 |
+| Timers with different durations in one state | yes | error | after 1.0 |
+| States nested more than one level deep | error | error | after 1.0 |
 | `@import Sub`, `=> Sub.init`, `@on Sub::State` | yes | yes | |
 | Arguments in `=> Sub.init(…)` | yes | error | 0.8.0 |
 | A nested state of a sub-machine, `@on Sub::State.Child` | error | error | 0.8.0 |

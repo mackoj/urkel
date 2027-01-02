@@ -172,7 +172,7 @@ struct MachineWriter {
         // At least one event, so that every machine has a refusal.
         let common = branches("stop", payload: [], arrowSource: random.chance(60) ? "*" : "S0", random: &random)
         transitions += common.isEmpty ? ["S0 -> stop -> S1"] : common
-        if !isPure, random.chance(8) { transitions.append("* -*> \(random.pick(outputs))") }
+        if !isPure, random.chance(20) { transitions.append("* -*> \(random.pick(outputs))") }
         text += ["@transitions"] + (transitions.shuffled(groupedBySource: &random) + reactions).map { "  \($0)" }
         // An import that nothing uses is a Swift module, and there is none.
         if !text.contains(where: { $0.contains("=> \(Self.subMachine)") || $0.contains("@on \(Self.subMachine)") }) {

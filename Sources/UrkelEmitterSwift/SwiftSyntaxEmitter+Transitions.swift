@@ -14,6 +14,7 @@ extension SwiftSyntaxEmitter {
         let hookNames: [String]
         /// The compound state around this phase. Its hooks run only when a move crosses its border.
         let parent: String?
+        let isFinal: Bool
         /// The data this phase carries.
         let params: [Parameter]
         /// How generated code reads the machine's stored properties: empty inside a method, `machine.` in the state enum.
@@ -29,7 +30,7 @@ extension SwiftSyntaxEmitter {
         let caseName = stateCaseName(for: state.name)
         return Origin(
             phase: phasePath(for: state.name, in: file), name: state.name, hookNames: [state.name],
-            parent: nil, params: state.params, receiver: receiver, wrap: { ".\(caseName)(\($0))" })
+            parent: nil, isFinal: state.kind == .final, params: state.params, receiver: receiver, wrap: { ".\(caseName)(\($0))" })
     }
 
     func origin(_ child: SimpleStateDecl, of compound: CompoundStateDecl, receiver: String = "", in file: EmitPlan)
@@ -41,7 +42,8 @@ extension SwiftSyntaxEmitter {
         let childCase = stateCaseName(for: child.name)
         return Origin(
             phase: phasePath(for: path, in: file), name: path, hookNames: [path, child.name],
-            parent: compound.name, params: child.params, receiver: receiver, wrap: { ".\(caseName)(\(inner).\(childCase)(\($0)))" })
+            parent: compound.name, isFinal: child.kind == .final, params: child.params, receiver: receiver,
+            wrap: { ".\(caseName)(\(inner).\(childCase)(\($0)))" })
     }
 
     // MARK: - Destinations
@@ -218,6 +220,7 @@ extension SwiftSyntaxEmitter {
         if let parent = origin.parent, !staysInParent, file.outputStateNames.contains(parent) {
             lines.append("\(pad)\(this)_\(outputsName(of: parent))?.finish()")
         }
+        if file.hasMachineOutputs, dest.isFinal { lines.append("\(pad)\(this)\(machineOutputsProperty)?.finish()") }
         for action in exited.flatMap({ file.exitActions[$0] ?? [] }) {
             lines.append("\(pad)\(actionCall(action, context: hasContext ? "\(this)_context" : nil, receiver: this, in: file))")
         }
@@ -237,7 +240,7 @@ extension SwiftSyntaxEmitter {
         if let parent = origin.parent, staysInParent, file.timerStateNames.contains(parent) {
             arguments.append("_\(timerName(of: parent)): \(this)_\(timerName(of: parent))")
         }
-        arguments += outputArguments(entering: dest, keepingParentOf: staysInParent ? this : nil, in: file)
+        arguments += outputArguments(entering: dest, from: this, stayingInParent: staysInParent, in: file)
         let machine = """
             \(machineType(dest, in: file))(
             \(arguments.map { "\(pad)    \($0)" }.joined(separator: ",\n"))

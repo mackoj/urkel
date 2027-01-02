@@ -73,6 +73,10 @@ refusal in the others. Each call asks `effects.progress` for a new stream, which
 or when its source ends. A transition that throws, or one between two nested states of `Active`, doesn't end it. The stream
 is told to end before the `@exit` hooks run, and the listener still receives the values that were already sent.
 
+`* -*> progress(pct: Float)` generates `progress()` on every phase that isn't final. Its streams belong to the machine: they go on
+from state to state, and end when it reaches a final state or is released. In a state that has its own `-*> progress(pct: Float)`,
+`progress()` is that state's, and ends with it. A snapshot doesn't keep the streams: ask for new ones after restoring.
+
 The method takes no parameter, so an output event can't share its name with another event or with the data of a state.
 
 ## The client

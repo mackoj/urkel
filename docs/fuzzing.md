@@ -24,6 +24,7 @@ with random events. At each step, its trace is compared with the one of `Model`,
 the emitter: the state and its data, the context, what effects, guards, hooks and actions were called, with what and in what order,
 what was refused, and what threw. Snapshots are saved and restored in the middle, and an `@observable` machine also runs through its
 model. It also listens to the output events: a value arrives while the machine is in the state, and the stream ends after it.
+For an output event of `*`, it ends at a final state.
 
 ## When it finds something
 

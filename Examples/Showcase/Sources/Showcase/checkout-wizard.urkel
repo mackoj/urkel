@@ -41,7 +41,7 @@ machine CheckoutWizard
 
   * -> cancel -> Cancelled
 
-  *          -*> stepProgress(step: Int, total: Int)         # output: progress, one stream per step
+  *          -*> stepProgress(step: Int, total: Int)         # output: progress, until the end
 
 @invariants
   ## The happy path completes

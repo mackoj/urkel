@@ -47,6 +47,8 @@ struct Model {
         /// The state as written, without its parent's name.
         let source: String
         let transition: TransitionStmt
+        /// Written on `*`.
+        var isMachines = false
     }
 
     let file: UrkelFile
@@ -90,7 +92,7 @@ struct Model {
             return file.states.compactMap { state in
                 if case .simple(let simple) = state, simple.kind == .final { return nil }
                 if case .event(let event) = transition.event, handled[state.name]?.contains(event.name) == true { return nil }
-                return Branch(source: state.name, transition: transition)
+                return Branch(source: state.name, transition: transition, isMachines: true)
             }
         }
     }
@@ -321,8 +323,8 @@ struct Model {
         private(set) var context = 0
         private var remembered: [String: (phase: Phase, data: [String: String])] = [:]
         private(set) var trace: [String] = []
-        /// The output event that the app listens to, the state that sends it, and whether the machine is still there.
-        private(set) var listening: (event: EventDecl, state: String, isOver: Bool)?
+        /// The output event that the app listens to, the state that sends it or nil for `*`, and whether the machine is still there.
+        private(set) var listening: (event: EventDecl, state: String?, isOver: Bool)?
 
         init?(_ model: Model, decide: Decisions, arguments: [String: String]) {
             guard let initial = model.file.initState, let phase = model.phase(at: initial.name) else { return nil }
@@ -353,13 +355,13 @@ struct Model {
         func sends(_ event: EventDecl) -> Bool { !model.branches(for: .event(event), in: phase).isEmpty }
 
         mutating func listen(to event: EventDecl) {
-            guard let source = model.branches(for: .event(event), in: phase).first?.source else {
+            guard let branch = model.branches(for: .event(event), in: phase).first else {
                 trace.append("= refused \(event.name) \(Model.lower(phase.name))")
                 return
             }
             trace.append("\(event.name)(\(model.file.contextType == nil ? "" : "\(context)"))")
             decide.calls += 1
-            listening = (event, source, false)
+            listening = (event, branch.isMachines ? nil : branch.source, false)
         }
 
         /// The app reads what it listens to: a value that was just sent, or the end.
@@ -460,7 +462,12 @@ struct Model {
             // A reaction has no effect to make the next context.
             let next = model.file.contextType == nil || effect == nil ? context : context + 1
             let staysInParent = origin.parent != nil && origin.parent == target.parent && destination != origin.parent
-            if let state = listening?.state, !staysInParent || state == origin.name { listening?.isOver = true }
+            if let state = listening?.state {
+                if !staysInParent || state == origin.name { listening?.isOver = true }
+            } else if target.isFinal {
+                // What `*` sends is the machine's.
+                listening?.isOver = true
+            }
             run(.exit, origin, border: !staysInParent, context: context)
             if let machine { trace.append("make\(machine)()") }
             for action in actions { _ = call(.action, action, context: next, arguments) }

@@ -649,27 +649,41 @@ struct ShowcaseTests {
         effects.isPaymentValid = { true }
         effects.showLoadingOverlay = { await log.add("show") }
         effects.hideLoadingOverlay = { await log.add("hide") }
-        effects.stepProgress = { AsyncStream { $0.yield((step: 1, total: 4)) } }
+        let (steps, sending) = AsyncStream<(step: Int, total: Int)>.makeStream()
+        effects.stepProgress = { steps }
         var wizard = CheckoutWizardState(CheckoutWizardClient(effects: effects).start())
 
-        // Every step sends its progress: the stream of one step ends when the wizard leaves it.
-        for await progress in try wizard.stepProgress() {
-            #expect(progress == (step: 1, total: 4))
-            try await wizard.proceed()
+        // `*` sends the progress: one stream lasts from the cart to the order.
+        var progress = try wizard.stepProgress().makeAsyncIterator()
+        func expect(step: Int) async {
+            sending.yield((step: step, total: 4))
+            #expect(await progress.next()?.step == step)
         }
-        var address = try wizard.stepProgress().makeAsyncIterator()
-        #expect(await address.next()?.total == 4)
-        try await wizard.proceed()
-        #expect(await address.next() == nil)
-
-        try await wizard.proceed()
+        await expect(step: 1)
+        for step in 2...4 {
+            try await wizard.proceed()
+            await expect(step: step)
+        }
         try await wizard.confirm()
         try await wizard.orderFailed(error: Offline())
+        await expect(step: 3)
         try await wizard.retry()
         try await wizard.orderConfirmed(orderId: "42")
+        #expect(await progress.next() == nil)
         #expect(wizard.withConfirmed { $0.orderId } == "42")
         #expect(await log.items == ["show", "hide", "show", "hide"])
         #expect(throws: CheckoutWizardRefusal(event: .stepProgress, state: .confirmed)) { _ = try wizard.stepProgress() }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func releasingTheMachineEndsTheOutputsOfAnyState() async throws {
+        var effects = CheckoutWizardEffects()
+        effects.hasItems = { true }
+        effects.stepProgress = { AsyncStream { _ in } }
+        var wizard = CheckoutWizardState(CheckoutWizardClient(effects: effects).start())
+        let progress = try wizard.stepProgress()
+        try await wizard.proceed()
+        wizard = CheckoutWizardState(CheckoutWizardClient().start())
+        for await _ in progress {}
     }
 
     @Test func theCheckoutWizardStaysOnAnEmptyCart() async throws {

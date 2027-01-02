@@ -51,7 +51,12 @@ extension SwiftSyntaxEmitter {
         let sentEvents: [EventDecl]
         /// Every output event, once.
         let outputs: [EventDecl]
-        /// The states that have some. A nested one has its own name.
+        /// Whether `*` sends some: their streams last until a final state.
+        let hasMachineOutputs: Bool
+        /// The output events of `*`, and the states that send one of their own instead.
+        private let machineOutputNames: Set<String>
+        private let ownOutputs: Set<SourceEvent>
+        /// The states that have some of their own. A nested one has its own name.
         let outputStateNames: Set<String>
         /// Whether one of them has no nested states.
         let hasSimpleOutputs: Bool
@@ -113,14 +118,30 @@ extension SwiftSyntaxEmitter {
                 return event
             }
             repeatedEventNames = Set(sentEvents.filter { $0.value.count > 1 }.keys)
+            let machineOutputNames = Set(topLevel.lazy.filter { $0.source == .wildcard && $0.isOutputEvent }.compactMap(\.eventName))
+            var ownOutputs = Set<SourceEvent>()
+            if !machineOutputNames.isEmpty {
+                for transition in topLevel + compoundStates.flatMap(\.innerTransitions) where transition.isOutputEvent {
+                    guard case .state(let ref) = transition.source, let name = transition.eventName else { continue }
+                    ownOutputs.insert(SourceEvent(source: ref.name, event: name))
+                }
+            }
             var outputs: [EventDecl] = []
             var outputSources = Set<String>()
+            var hasMachineOutputs = false
             for transition in allTransitions where transition.isOutputEvent {
                 guard case .event(let event) = transition.event, case .state(let ref) = transition.source else { continue }
                 if !outputs.contains(event) { outputs.append(event) }
-                outputSources.insert(ref.name)
+                if machineOutputNames.contains(event.name), !ownOutputs.contains(SourceEvent(source: ref.name, event: event.name)) {
+                    hasMachineOutputs = true
+                } else {
+                    outputSources.insert(ref.name)
+                }
             }
             self.outputs = outputs
+            self.hasMachineOutputs = hasMachineOutputs
+            self.machineOutputNames = machineOutputNames
+            self.ownOutputs = ownOutputs
             outputStateNames = outputSources
             compoundStatesWithOutputs = compoundStates.filter { outputSources.contains($0.name) }
             hasSimpleOutputs = outputSources.count > compoundStatesWithOutputs.count
@@ -228,6 +249,16 @@ extension SwiftSyntaxEmitter {
             })
             let referenced = forkMachines.union(reactiveMachines)
             subMachineImports = file.imports.filter { referenced.contains($0.name) }
+        }
+
+        /// Whether `*` sends `event` in `state`, and not the state itself.
+        func isMachineOutput(_ event: EventDecl, of state: String) -> Bool {
+            machineOutputNames.contains(event.name) && !ownOutputs.contains(SourceEvent(source: state, event: event.name))
+        }
+
+        /// Whether `*` sends `event` in every state.
+        func isMachineOutput(_ event: EventDecl) -> Bool {
+            machineOutputNames.contains(event.name) && !ownOutputs.contains { $0.event == event.name }
         }
 
         /// Every action, in the order of first use, with the values it receives: those that each event triggering it

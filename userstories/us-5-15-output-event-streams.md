@@ -1,7 +1,7 @@
 # US-5.15: Output Event AsyncStream Emission
 
 > **Changed in 0.7.0.** Implemented differently: the app gives the source, `effects.value = { … }`, and each `try state.value()` is a new
-> `AsyncStream` that ends with the phase. There is no output enum, no continuation in the machine and no buffer. See
+> `AsyncStream` that ends with the phase, or with the machine for an event of `*`. There is no output enum, no continuation in the machine and no buffer. See
 > `Generated-Runtime-API.md`.
 
 ## Objective

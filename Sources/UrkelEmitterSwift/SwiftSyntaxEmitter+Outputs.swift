@@ -4,6 +4,7 @@ import UrkelAST
 //
 // The user's effect makes each stream. The machine only says how long it lasts: an object that it holds while it is in the
 // state ends the streams when the machine leaves, or goes away.
+// Those of `* -*> progress(…)` belong to the whole machine: each transition hands them on, until a final state.
 
 extension SwiftSyntaxEmitter {
     /// What a listener receives: the value, several ones as a tuple, or `Void`.
@@ -16,28 +17,38 @@ extension SwiftSyntaxEmitter {
     /// `activeOutputs`, for the compound state `Active`.
     func outputsName(of compound: String) -> String { "\(UrkelAST.stateCaseName(for: compound))Outputs" }
 
-    /// The machine's properties: one per compound state with output events, and one for the other states.
+    /// The streams of `*`. The name can't be the one of a compound state, which ends with `Outputs`.
+    var machineOutputsProperty: String { "_outputsUntilFinal" }
+
+    /// The machine's properties: one per compound state with output events, one for the other states, and one for `*`.
     func outputProperties(in file: EmitPlan) -> [String] {
         file.compoundStatesWithOutputs.map { "_\(outputsName(of: $0.name))" } + (file.hasSimpleOutputs ? ["_outputs"] : [])
+            + (file.hasMachineOutputs ? [machineOutputsProperty] : [])
     }
 
-    /// The arguments that start the streams of `phase`. Between two nested states, those of their parent go on:
-    /// `receiver` is where to read them from.
-    func outputArguments(entering phase: Origin, keepingParentOf receiver: String? = nil, in file: EmitPlan) -> [String] {
+    /// The arguments that start the streams of `phase`. Those of `*` go on, and so do those of the parent between two nested
+    /// states: `receiver` is where to read them from, or nil for a new machine.
+    func outputArguments(
+        entering phase: Origin, from receiver: String? = nil, stayingInParent: Bool = false, in file: EmitPlan
+    ) -> [String] {
         var arguments: [String] = []
         if let parent = phase.parent, file.outputStateNames.contains(parent) {
             let name = "_\(outputsName(of: parent))"
-            arguments.append("\(name): \(receiver.map { "\($0)\(name)" } ?? "\(outputsTypeName(for: file))()")")
+            arguments.append("\(name): \(stayingInParent ? "\(receiver ?? "")\(name)" : "\(outputsTypeName(for: file))()")")
         }
         if let own = phase.hookNames.last, file.outputStateNames.contains(own) {
             arguments.append("_outputs: \(outputsTypeName(for: file))()")
+        }
+        if file.hasMachineOutputs, !phase.isFinal {
+            let name = machineOutputsProperty
+            arguments.append("\(name): \(receiver.map { "\($0)\(name)" } ?? "\(outputsTypeName(for: file))()")")
         }
         return arguments
     }
 
     func outputsType(for file: EmitPlan) -> String {
         """
-        /// The output streams of a state. They end when the machine leaves it, or is released.
+        /// The output streams of a state, or of the whole machine. They end when the machine leaves it, or is released.
         actor \(outputsTypeName(for: file)) {
             private var pumps: [Int: Task<Void, Never>] = [:]
             private var count = 0
@@ -91,9 +102,11 @@ extension SwiftSyntaxEmitter {
             else { return nil }
             seen.append(event)
             let isParents = ref.name == origin.parent
-            let property = isParents ? "_\(outputsName(of: ref.name))" : "_outputs"
+            let isMachines = file.isMachineOutput(event, of: ref.name)
+            let property = isMachines ? machineOutputsProperty : isParents ? "_\(outputsName(of: ref.name))" : "_outputs"
+            let end = isMachines ? "reaches a final state" : "leaves `\(isParents ? ref.name : origin.name)`"
             let doc = transition.docComments.isEmpty
-                ? ["The `\(unescaped(event.name))` values, until the machine leaves `\(isParents ? ref.name : origin.name)`."]
+                ? ["The `\(unescaped(event.name))` values, until the machine \(end)."]
                 : transition.docComments.map(\.text)
             let source = "_effects.\(event.name)(\(file.contextType == nil ? "" : "_context"))"
             return """
@@ -118,7 +131,7 @@ extension SwiftSyntaxEmitter {
             CombinedOutput(
                 name: event.name, type: outputType(event.params),
                 doc: """
-                    The `\(unescaped(event.name))` values, until the machine leaves the state that sends them. Throws `\(refusalTypeName(for: file.machineName))` in a phase that doesn't.
+                    The `\(unescaped(event.name))` values, until the machine \(file.isMachineOutput(event) ? "reaches a final state" : "leaves the state that sends them"). Throws `\(refusalTypeName(for: file.machineName))` in a phase that doesn't.
                     """,
                 body: erasedSwitch(fallback: "throw _refusal(of: .\(event.name))", in: file) { state, child, _ in
                     candidates(state, child, in: file).contains { $0.isOutputEvent && $0.event == .event(event) }
