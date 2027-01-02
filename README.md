@@ -30,7 +30,7 @@ package either.
 
 ```swift
 dependencies: [
-    .package(url: "https://github.com/mackoj/urkel-plugin.git", from: "0.5.0"),
+    .package(url: "https://github.com/mackoj/urkel-plugin.git", from: "0.6.0"),
 ],
 targets: [
     .target(
