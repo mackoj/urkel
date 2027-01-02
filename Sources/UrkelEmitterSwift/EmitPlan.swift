@@ -10,7 +10,7 @@ extension SwiftSyntaxEmitter {
     struct EmitPlan {
         /// A closure that the user provides.
         struct Effect {
-            enum Kind { case transition, action, `guard` }
+            enum Kind { case transition, output, action, `guard` }
 
             /// Its name in the effects struct.
             let name: String
@@ -49,7 +49,14 @@ extension SwiftSyntaxEmitter {
         let types: [String]
         /// Every event, once per set of values, in source order.
         let sentEvents: [EventDecl]
-        /// The names that several of them have.
+        /// Every output event, once.
+        let outputs: [EventDecl]
+        /// The states that have some. A nested one has its own name.
+        let outputStateNames: Set<String>
+        /// Whether one of them has no nested states.
+        let hasSimpleOutputs: Bool
+        let compoundStatesWithOutputs: [CompoundStateDecl]
+        /// The names that several sent events have.
         let repeatedEventNames: Set<String>
         /// Whether the machine's file, and the client's, name a Foundation type or are told to import it.
         let machineNeedsFoundation: Bool
@@ -99,11 +106,24 @@ extension SwiftSyntaxEmitter {
             let allTransitions = transitionStmts + compoundStates.flatMap(\.innerTransitions)
             var sentEvents: [String: [EventDecl]] = [:]
             self.sentEvents = allTransitions.compactMap { transition in
-                guard case .event(let event) = transition.event, sentEvents[event.name]?.contains(event) != true else { return nil }
+                guard case .event(let event) = transition.event, !transition.isOutputEvent,
+                    sentEvents[event.name]?.contains(event) != true
+                else { return nil }
                 sentEvents[event.name, default: []].append(event)
                 return event
             }
             repeatedEventNames = Set(sentEvents.filter { $0.value.count > 1 }.keys)
+            var outputs: [EventDecl] = []
+            var outputSources = Set<String>()
+            for transition in allTransitions where transition.isOutputEvent {
+                guard case .event(let event) = transition.event, case .state(let ref) = transition.source else { continue }
+                if !outputs.contains(event) { outputs.append(event) }
+                outputSources.insert(ref.name)
+            }
+            self.outputs = outputs
+            outputStateNames = outputSources
+            compoundStatesWithOutputs = compoundStates.filter { outputSources.contains($0.name) }
+            hasSimpleOutputs = outputSources.count > compoundStatesWithOutputs.count
             let destinations = allTransitions.compactMap(\.destination) + file.reactiveStmts.compactMap(\.destination)
             let restored = Set(destinations.filter { $0.components.last == "History" }.map(\.name))
             historyStates = restored.isEmpty ? [] : compoundStates.filter { compound in
@@ -148,6 +168,10 @@ extension SwiftSyntaxEmitter {
                 var params: [Parameter] = []
                 if case .event(let event) = t.event { params = event.params }
                 effects.append(Effect(name: name, kind: .transition, params: params))
+            }
+
+            for event in outputs where names.insert(event.name).inserted {
+                effects.append(Effect(name: event.name, kind: .output, params: event.params))
             }
 
             /// An event, an action and a guard may share a name in the source.

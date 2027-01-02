@@ -26,6 +26,7 @@ struct MachineWriter {
     static let oddNames = [
         "S1": "Default", "S2": "Type", "S3": "None", "C0": "Repeat", "C0K0": "Self", "C0K1": "Some", "C1": "Optional", "C1K1": "Any",
         "e0": "continue", "e1": "init", "e2": "default", "e3": "start", "a0": "return", "a1": "continue", "g0": "is", "g1": "return",
+        "o0": "defer", "o1": "progress",
         "p0": "in", "p1": "state", "p3": "where", "p5": "context", "p6": "effects",
     ]
 
@@ -87,6 +88,8 @@ struct MachineWriter {
         var payloads: [String: [String]] = [:]
         for event in 0..<6 { payloads["e\(event)"] = random.some(of: labels, upTo: 2) }
 
+        let outputs = ["o0", "o1"].map { "\($0)\(list(random.some(of: labels, upTo: 2)))" }
+
         /// ` -> trigger [guard] -> destination / action`, once, or several times with guards.
         func branches(_ trigger: String, payload: [String], arrowSource source: String, random: inout SeededRandom) -> [String] {
             var targets = destinations
@@ -118,6 +121,7 @@ struct MachineWriter {
                 lines += branches("after(\(random.pick(["5s", "1500ms", "2min", "1.5min"])))", payload: [], arrowSource: source, random: &random)
             }
             if !isPure, random.chance(15) { lines += branches("always", payload: [], arrowSource: source, random: &random) }
+            if !isPure { lines += outputs.filter { _ in random.chance(12) }.map { "\(source) -*> \($0)" } }
             if !isPure, random.chance(10) { lines.append("\(source) -*> always / \(random.pick(actions))") }
             return lines
         }
@@ -168,6 +172,7 @@ struct MachineWriter {
         // At least one event, so that every machine has a refusal.
         let common = branches("stop", payload: [], arrowSource: random.chance(60) ? "*" : "S0", random: &random)
         transitions += common.isEmpty ? ["S0 -> stop -> S1"] : common
+        if !isPure, random.chance(8) { transitions.append("* -*> \(random.pick(outputs))") }
         text += ["@transitions"] + (transitions.shuffled(groupedBySource: &random) + reactions).map { "  \($0)" }
         let result = text.joined(separator: "\n") + "\n"
         guard random.chance(25) else { return result }

@@ -115,7 +115,9 @@ struct GeneratedAPITests {
     @Test(
         "A part of the language that generates nothing is an error",
         arguments: [
-            ("Idle -*> progress(done: Int)\n  Idle -> send -> Done", "output event 'Idle -*> progress'"),
+            ("Idle -*> progress(done: Int) [ready]\n  Idle -> send -> Done", "a guard on the output event 'Idle -*> progress'"),
+            ("Idle -*> send(done: Int)\n  Idle -> send -> Done", "'send' as an output event and as an event that is sent"),
+            ("Idle -*> progress(done: Int)\n  Sending -*> progress\n  Idle -> send -> Done", "two output events named 'progress'"),
             ("Idle -*> send [ready] / log\n  Idle -> stop -> Done", "a guard on an in-place '-*>'"),
             ("Idle -> after(1s) -> Done\n  Idle -> after(2s) -> Sending", "different 'after(…)' in 'Idle'"),
             ("Idle -> after(1s) -> Done\n  Idle -> after(1s) -> Sending", "several 'after(…)' in 'Idle' without a guard"),

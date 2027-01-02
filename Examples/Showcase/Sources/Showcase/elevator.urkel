@@ -1,7 +1,7 @@
 ## Elevator with hierarchical Moving state and shallow history.
 ## Demonstrates: compound state {}, @history, history pseudostate as target,
 ##               @entry/@exit for door lifecycle, after() auto-close,
-##               ->> output event for floor indicator.
+##               -*> output event for floor indicator.
 ## GAP-NOTE (compound state syntax): inner transitions inside {} share the same
 ##           arrow syntax as outer transitions but have no "@transitions" header.
 machine Elevator

@@ -58,12 +58,22 @@ false: set the ones you need.
 | `after(1s) -> Idle` | `timerToIdle` |
 | `always [landed] -> Running` | `alwaysToRunning`, and the guard `landed` |
 | `/ track` | `track` |
+| `-*> progress(pct: Float)`, without an action | `progress`, which returns an `AsyncStream<Float>` |
 
 An action receives the values that every event triggering it carries. In `-*> seek(to: Double) / seek`, `seek` receives the
 `Double`. An action that a hook, a timer or `always` also runs receives none.
 
 A guard follows the same rule. In `Locked -> enterPin(pin: String) [pinCorrect] -> Unlocked`, `pinCorrect` receives the
 `String`.
+
+## Output events
+
+`Active -*> progress(pct: Float)` generates `progress()`, on the phases of `Active` and on the combined state, where it throws the
+refusal in the others. Each call asks `effects.progress` for a new stream, which ends when the machine leaves `Active`, is released,
+or when its source ends. A transition that throws, or one between two nested states of `Active`, doesn't end it. The stream
+is told to end before the `@exit` hooks run, and the listener still receives the values that were already sent.
+
+The method takes no parameter, so an output event can't share its name with another event or with the data of a state.
 
 ## The client
 

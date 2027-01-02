@@ -249,6 +249,7 @@ public struct SwiftSyntaxEmitter: Sendable {
                 """)
         }
         if hasTimers(in: file) { lines.append(timerType(for: file)) }
+        if !file.outputs.isEmpty { lines.append(outputsType(for: file)) }
         for machine in file.subMachineImports.map(\.name) { lines.append(subMachineType(machine, in: file)) }
         let documentation = file.docComments.isEmpty ? [] : file.docComments.map(\.text) + [""]
         lines.append("""
@@ -265,6 +266,7 @@ public struct SwiftSyntaxEmitter: Sendable {
             properties.append(("_\(timerName(of: compound.name))", "\(timerTypeName(for: file))?", " = nil"))
         }
         if !file.statesWithTimers.isEmpty { properties.append(("_timer", "\(timerTypeName(for: file))?", " = nil")) }
+        for name in outputProperties(in: file) { properties.append((name, "\(outputsTypeName(for: file))?", " = nil")) }
         let timers = Set(["_timer"] + file.compoundStatesWithTimers.map { "_\(timerName(of: $0.name))" })
         for (name, type, _) in properties {
             // A timer is set once the machine is in its phase.
@@ -407,6 +409,13 @@ public struct SwiftSyntaxEmitter: Sendable {
             case .transition:
                 result = "async throws -> \(context ?? "Void")"
                 value = context == nil ? "" : "context"
+            case .output:
+                // The values come from the closure: it doesn't receive them.
+                let ignored = context == nil ? "" : " _ in"
+                return """
+                        /// A new stream of `\(unescaped(effect.name))` values, for each one that listens. Nobody reads it once the machine left the state.
+                        public var \(effect.name): @Sendable (\(context ?? "")) -> \(outputType(effect.params)) = {\(ignored) AsyncStream { $0.finish() } }
+                    """
             case .action: (result, value) = ("async -> Void", "")
             case .guard: (result, value) = ("async -> Bool", "false")
             }
@@ -456,6 +465,7 @@ public struct SwiftSyntaxEmitter: Sendable {
         }
         arguments.append("_effects: \(own("effects"))")
         for name in machines.map({ typeName(from: $0) }) { arguments.append("_make\(name): make\(name)") }
+        if let initial = file.initState { arguments += outputArguments(entering: origin(initial, in: file), in: file) }
 
         let contextT = file.contextType.map { context in
             "@Sendable (\(initParams.map { "_ \(argument($0)): \($0.typeExpr)" }.joined(separator: ", "))) -> \(context)"

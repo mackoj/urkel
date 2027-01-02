@@ -212,6 +212,12 @@ extension SwiftSyntaxEmitter {
         if let parent = origin.parent, !staysInParent, file.timerStateNames.contains(parent) {
             lines.append("\(pad)\(this)_\(timerName(of: parent))?.cancel()")
         }
+        if let own = origin.hookNames.last, file.outputStateNames.contains(own) {
+            lines.append("\(pad)\(this)_outputs?.finish()")
+        }
+        if let parent = origin.parent, !staysInParent, file.outputStateNames.contains(parent) {
+            lines.append("\(pad)\(this)_\(outputsName(of: parent))?.finish()")
+        }
         for action in exited.flatMap({ file.exitActions[$0] ?? [] }) {
             lines.append("\(pad)\(actionCall(action, context: hasContext ? "\(this)_context" : nil, receiver: this, in: file))")
         }
@@ -231,6 +237,7 @@ extension SwiftSyntaxEmitter {
         if let parent = origin.parent, staysInParent, file.timerStateNames.contains(parent) {
             arguments.append("_\(timerName(of: parent)): \(this)_\(timerName(of: parent))")
         }
+        arguments += outputArguments(entering: dest, keepingParentOf: staysInParent ? this : nil, in: file)
         let machine = """
             \(machineType(dest, in: file))(
             \(arguments.map { "\(pad)    \($0)" }.joined(separator: ",\n"))
@@ -356,6 +363,7 @@ extension SwiftSyntaxEmitter {
                 inPlace: always.filter { $0.arrow == .`internal` }.flatMap { $0.action?.actions ?? [] }, in: file))
         }
         methods.append(contentsOf: timerMethods(transitions, from: origin, in: file))
+        methods.append(contentsOf: outputMethods(transitions, from: origin, in: file))
         return methods
     }
 
@@ -646,7 +654,7 @@ extension SwiftSyntaxEmitter {
     /// The error for an event that the phase doesn't handle.
     func emitRefusal(for file: EmitPlan) -> String {
         var events: [String] = []
-        for name in file.sentEvents.map(\.name) + timers(in: file).moves
+        for name in file.sentEvents.map(\.name) + timers(in: file).moves + file.outputs.map(\.name)
         where !events.contains(name) {
             events.append(name)
         }
@@ -713,7 +721,8 @@ extension SwiftSyntaxEmitter {
     }
 
     func emitStateEnumEvents(for file: EmitPlan) -> String {
-        combinedMethods(in: file).map(emitCombinedMethod).joined(separator: "\n\n")
+        (combinedMethods(in: file).map(emitCombinedMethod) + combinedOutputs(in: file).map(emitCombinedOutput))
+            .joined(separator: "\n\n")
     }
 
     private func emitCombinedMethod(_ method: CombinedMethod) -> String {

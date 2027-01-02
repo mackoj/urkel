@@ -102,6 +102,7 @@ extension SwiftSyntaxEmitter {
         }
         arguments += file.historyStates.map(historyProperty).map { "_\($0): snapshot.\($0)" }
         arguments.append("_effects: effects")
+        if state.kind != .final { arguments += outputArguments(entering: origin, in: file) }
         return """
                     case .\(stateCaseName(for: state.name))\(binding):
                         return \(origin.wrap("\(machineType(origin, in: file))(\(arguments.joined(separator: ", ")))"))
@@ -120,6 +121,15 @@ extension SwiftSyntaxEmitter {
                 /// \(method.doc)
                 public func \(method.name)(\(parameterList(method.list))) async throws {
                     try await _run { \(method.effects.isEmpty ? "" : "try await ")$0.\(method.name)(\(forwarded(method.list))) }
+                }
+            """
+        }
+        let outputs = combinedOutputs(in: file).map { output in
+            """
+                /// \(output.doc) While an event runs, throws `Busy`.
+                public func \(output.name)() throws -> \(output.type) {
+                    guard let stream = try _state?.\(output.name)() else { throw Busy() }
+                    return stream
                 }
             """
         }
@@ -149,7 +159,7 @@ extension SwiftSyntaxEmitter {
                     _state = consume state
                 }
 
-            \(events.joined(separator: "\n\n"))
+            \((events + outputs).joined(separator: "\n\n"))
 
                 private func _run(_ event: (inout \(stateT)) async throws -> Void) async throws {
                     guard var current = _state.take() else { throw Busy() }

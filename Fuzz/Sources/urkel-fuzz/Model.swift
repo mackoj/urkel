@@ -35,7 +35,7 @@ struct Model {
     }
 
     struct Effect {
-        enum Kind { case transition, guardian, action }
+        enum Kind { case transition, output, guardian, action }
         let name: String
         let kind: Kind
         let params: [Parameter]
@@ -170,7 +170,7 @@ struct Model {
         func add(_ name: String, _ trigger: Trigger, _ params: [Parameter]) {
             if !methods.contains(where: { $0.name == name }) { methods.append(Method(name: name, params: params, triggers: [trigger])) }
         }
-        for branch in branches {
+        for branch in branches where !Self.isOutput(branch.transition) {
             switch branch.transition.event {
             case .event(let event):
                 if !methods.contains(where: { $0.triggers == [.event(event)] }) {
@@ -218,6 +218,20 @@ struct Model {
             } else {
                 merged.append(method)
             }
+        }
+    }
+
+    /// `-*>` without an action: what the machine sends.
+    private static func isOutput(_ transition: TransitionStmt) -> Bool {
+        guard case .event = transition.event else { return false }
+        return transition.arrow == .internal && transition.action == nil
+    }
+
+    /// The output events, each once.
+    func outputs() -> [EventDecl] {
+        branches.reduce(into: []) { outputs, branch in
+            guard Self.isOutput(branch.transition), case .event(let event) = branch.transition.event, !outputs.contains(event) else { return }
+            outputs.append(event)
         }
     }
 
@@ -274,6 +288,11 @@ struct Model {
             if branch.transition.arrow == .standard, !effects.contains(where: { $0.name == effectName(branch) }) {
                 effects.append(Effect(name: effectName(branch), kind: .transition, params: values))
             }
+            if Self.isOutput(branch.transition), case .event(let event) = branch.transition.event,
+                !effects.contains(where: { $0.name == event.name })
+            {
+                effects.append(Effect(name: event.name, kind: .output, params: values))
+            }
             if let name = Self.guardName(branch.transition) { use(name, .guardian, values) }
             for action in branch.transition.action?.actions ?? [] { use(action, .action, values) }
         }
@@ -302,6 +321,8 @@ struct Model {
         private(set) var context = 0
         private var remembered: [String: (phase: Phase, data: [String: String])] = [:]
         private(set) var trace: [String] = []
+        /// The output event that the app listens to, the state that sends it, and whether the machine is still there.
+        private(set) var listening: (event: EventDecl, state: String, isOver: Bool)?
 
         init?(_ model: Model, decide: Decisions, arguments: [String: String]) {
             guard let initial = model.file.initState, let phase = model.phase(at: initial.name) else { return nil }
@@ -323,7 +344,31 @@ struct Model {
             return "@ \(Model.lower(phase.name))(\(values))" + (model.file.contextType == nil ? "" : " \(context)")
         }
 
-        mutating func restore() { trace.append("= restored") }
+        /// Another machine takes over.
+        mutating func restore() {
+            trace.append("= restored")
+            listening?.isOver = true
+        }
+
+        func sends(_ event: EventDecl) -> Bool { !model.branches(for: .event(event), in: phase).isEmpty }
+
+        mutating func listen(to event: EventDecl) {
+            guard let source = model.branches(for: .event(event), in: phase).first?.source else {
+                trace.append("= refused \(event.name) \(Model.lower(phase.name))")
+                return
+            }
+            trace.append("\(event.name)(\(model.file.contextType == nil ? "" : "\(context)"))")
+            decide.calls += 1
+            listening = (event, source, false)
+        }
+
+        /// The app reads what it listens to: a value that was just sent, or the end.
+        mutating func hear(_ arguments: [String: String]) {
+            guard let listening else { return }
+            trace.append(listening.isOver
+                ? "= the end" : "= heard \(listening.event.params.map { arguments[$0.label] ?? "?" }.joined(separator: ", "))")
+            if listening.isOver { self.listening = nil }
+        }
 
         mutating func note(_ line: String) { trace.append(line) }
 
@@ -415,6 +460,7 @@ struct Model {
             // A reaction has no effect to make the next context.
             let next = model.file.contextType == nil || effect == nil ? context : context + 1
             let staysInParent = origin.parent != nil && origin.parent == target.parent && destination != origin.parent
+            if let state = listening?.state, !staysInParent || state == origin.name { listening?.isOver = true }
             run(.exit, origin, border: !staysInParent, context: context)
             if let machine { trace.append("make\(machine)()") }
             for action in actions { _ = call(.action, action, context: next, arguments) }

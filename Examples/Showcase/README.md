@@ -24,11 +24,11 @@ summarised at the bottom of this file.
 | `folder-watch.urkel` | FolderWatch | `init` params, output events, producer lifecycle |
 | `price-ticker.urkel` | PriceTicker | Multiple output events, reconnect loop |
 | `player.urkel` | Player | Compound state, guard, state data, `after()`, `-*>` handler, `@snapshot`, `@observable` |
-| `Planned/media-player.urkel` | MediaPlayer | Compound states, `@history`, history target |
+| `media-player.urkel` | MediaPlayer | Compound states, `@history`, history target |
 | `ble-peripheral.urkel` | BLEPeripheral | `init` params, reconnect with `after()`, output event |
 | `ble-scale.urkel` | Scale | `@import`, `=>` fork, `@on` reactive, `@on X, OwnState` |
 | `Planned/ble-heart-rate.urkel` | HeartRate | Composition + output events, compound `@on` condition |
-| `Planned/elevator.urkel` | Elevator | Compound state, `@history`, `after()` auto-close |
+| `elevator.urkel` | Elevator | Compound state, `@history`, `after()` auto-close |
 | `checkout.urkel` | Checkout | The README's example: context threading, `@snapshot`, `@observable` |
 | `subscription.urkel` | Subscription | `@pure`, state data, `*` |
 | `session.urkel` | Session | Data and timers in nested states, guards on a timer, `@history`, `@snapshot`, `@observable` |

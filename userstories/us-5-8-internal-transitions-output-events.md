@@ -1,6 +1,6 @@
 # US-5.8: Internal Transitions & Output Events
 
-> **Changed in 0.5.0.** In-place actions receive the event's values. An output event is an error in the Swift emitter.
+> **Changed in 0.5.0.** In-place actions receive the event's values. Output events: see US-5.15.
 
 ## Objective
 

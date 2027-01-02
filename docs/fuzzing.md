@@ -23,7 +23,7 @@ It takes about a minute, after the first build. Each run starts from another ran
 with random events. At each step, its trace is compared with the one of `Model`, which interprets the file and shares no code with
 the emitter: the state and its data, the context, what effects, guards, hooks and actions were called, with what and in what order,
 what was refused, and what threw. Snapshots are saved and restored in the middle, and an `@observable` machine also runs through its
-model.
+model. It also listens to the output events: a value arrives while the machine is in the state, and the stream ends after it.
 
 ## When it finds something
 
@@ -59,4 +59,4 @@ specification, never from the emitter, and `Harness` drives it if it adds someth
 - That a timer fires, and when: it starts the timers and calls their transitions itself. `Examples/Showcase` waits for real ones.
 - `dependencyClient`, which needs the swift-dependencies package, and the Mustache templates.
 - The phase-typed machines on their own: they run inside the combined state.
-- What generates nothing yet: output events and `@parallel`.
+- What generates nothing yet: `@parallel`.

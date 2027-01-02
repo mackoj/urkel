@@ -62,6 +62,7 @@ struct Subject {
     private mutating func addScenarios(_ model: Model) throws {
         let methods = model.methods()
         let hasTimers = !model.timerStarts().isEmpty
+        let outputs = model.outputs()
         var random = SeededRandom(seed: seed &+ 1)
         for index in 0..<4 {
             let decisions = random.next()
@@ -76,6 +77,14 @@ struct Subject {
                     run.restore()
                 } else if hasTimers, random.chance(8) {
                     script.append("timers")
+                } else if let listening = run.listening, listening.isOver || random.chance(20) {
+                    script.append("\(listening.isOver ? "over" : "hear"):\(step * 10)")
+                    run.hear(Harness.values(step * 10))
+                } else if !outputs.isEmpty, random.chance(25) {
+                    let sent = outputs.filter(run.sends)
+                    let output = random.pick(sent.isEmpty || random.chance(15) ? outputs : sent)
+                    script.append("listen:\(outputs.firstIndex(of: output) ?? 0)")
+                    run.listen(to: output)
                 } else {
                     // Mostly something that the phase handles.
                     let handled = methods.indices.filter { run.handles(methods[$0]) }

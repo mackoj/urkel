@@ -24,7 +24,7 @@ struct Harness {
 
     /// `name` in Swift code: some of `MachineWriter.oddNames` are keywords.
     private func code(_ name: String) -> String {
-        ["in", "default", "continue", "init", "repeat", "return", "is", "self", "where"].contains(name) ? "`\(name)`" : name
+        ["in", "defer", "default", "continue", "init", "repeat", "return", "is", "self", "where"].contains(name) ? "`\(name)`" : name
     }
 
     // MARK: - Running
@@ -50,6 +50,7 @@ struct Harness {
             lines.append("var state = \(isModel ? "\(name)Model(\(state))" : state)")
         }
         lines.append("log.note(position\(name)(state\(isModel ? ".snapshot" : "")))")
+        if !model.outputs().isEmpty { lines.append("var hear: () async -> String = { \"nothing\" }") }
         lines.append("for step in script.split(separator: \" \") {")
         lines += body(isModel: isModel).map { "    \($0)" }
         lines.append("    log.note(position\(name)(state\(isModel ? ".snapshot" : "")))")
@@ -90,6 +91,32 @@ struct Harness {
             lines += timers.map { isModel ? "    try? await state.\($0) {}" : "    state.\($0) {}" }
             lines += ["    log.note(position\(name)(state\(isModel ? ".snapshot" : "")))", "    continue", "}"]
         }
+        let outputs = model.outputs()
+        if !outputs.isEmpty {
+            lines += ["if step.hasPrefix(\"listen\") {", "    do {", "        switch parse(step).method {"]
+            for (index, output) in outputs.enumerated() {
+                let values = output.params.count == 1
+                    ? "text(value)" : "[\(output.params.map { "text(value.\(code($0.label)))" }.joined(separator: ", "))].joined(separator: \", \")"
+                lines += [
+                    "        case \(index):",
+                    "            var iterator = try state.\(code(output.name))().makeAsyncIterator()",
+                    "            hear = {",
+                    "                guard let \(output.params.isEmpty ? "_" : "value") = await iterator.next(isolation: #isolation) else { return \"= the end\" }",
+                    "                return \"= heard \" + \(output.params.isEmpty ? "\"\"" : values)",
+                    "            }",
+                ]
+            }
+            lines += [
+                "        default: log.note(\"= unknown step \\(step)\")", "        }",
+                "    } catch let refusal as \(name)Refusal { log.note(\"= refused \\(refusal.event) \\(refusal.state)\")",
+                "    } catch { log.note(\"= threw \\(error)\") }",
+                "    log.note(position\(name)(state\(isModel ? ".snapshot" : "")))", "    continue", "}",
+                "if step.hasPrefix(\"hear\") || step.hasPrefix(\"over\") {",
+                "    if step.hasPrefix(\"hear\") { log.send(parse(step).values) }",
+                "    log.note(await hear())",
+                "    log.note(position\(name)(state\(isModel ? ".snapshot" : "")))", "    continue", "}",
+            ]
+        }
         lines += ["let (method, values) = parse(step)", "_ = values", "do {", "    switch method {"]
         for (index, method) in model.methods().enumerated() {
             let arguments = method.params.map { "\($0.label): values.\(code($0.label))" }.joined(separator: ", ")
@@ -107,6 +134,21 @@ struct Harness {
     }
 
     private func assignment(_ effect: Model.Effect) -> String {
+        if effect.kind == .output {
+            let value = effect.params.count == 1
+                ? "$0.\(code(effect.params[0].label))"
+                : "(\(effect.params.map { "\($0.label): $0.\(code($0.label))" }.joined(separator: ", ")))"
+            let type = effect.params.count == 1
+                ? effect.params[0].typeExpr : "(\(effect.params.map { "\($0.label): \($0.typeExpr)" }.joined(separator: ", ")))"
+            return """
+                effects.\(code(effect.name)) = { \(hasContext ? "context in " : "")
+                        _ = log.call("\(effect.name)", [\(hasContext ? "text(context.value)" : "")])
+                        let (stream, continuation) = AsyncStream<\(type)>.makeStream()
+                        log.onSend { \(effect.params.isEmpty ? "_ in " : "")continuation.yield(\(value)) }
+                        return stream
+                    }
+                """
+        }
         let inputs = (hasContext ? ["context"] : []) + effect.params.indices.map { "value\($0)" }
         let values = ((hasContext ? ["context.value"] : []) + effect.params.indices.map { "value\($0)" }).map { "text(\($0))" }
         let header = inputs.isEmpty ? "" : "\(inputs.joined(separator: ", ")) in "
@@ -114,7 +156,7 @@ struct Harness {
         let body = switch effect.kind {
         case .transition: "try log.perform\(call)\(hasContext ? "; return FuzzContext(value: context.value + 1)" : "")"
         case .guardian: "log.allows\(call)"
-        case .action: "_ = log.call\(call)"
+        case .action, .output: "_ = log.call\(call)"
         }
         return "effects.\(code(effect.name)) = { \(header)\(body) }"
     }
@@ -237,6 +279,11 @@ struct Harness {
                     return mix(seed &+ $0.calls)
                 }
             }
+            /// What the last listened output event does to send a value.
+            private let sender = Mutex<(@Sendable (Values) -> Void)?>(nil)
+            func onSend(_ send: @escaping @Sendable (Values) -> Void) { sender.withLock { $0 = send } }
+            func send(_ values: Values) { sender.withLock { $0 }?(values) }
+
             func allows(_ name: String, _ values: [String]) -> Bool { call(name, values) % 2 == 0 }
             func perform(_ name: String, _ values: [String]) throws { if call(name, values) % 7 == 0 { throw FuzzError() } }
 

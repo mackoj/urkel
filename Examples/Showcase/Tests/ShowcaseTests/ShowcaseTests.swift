@@ -562,6 +562,85 @@ struct ShowcaseTests {
         #expect(data == Data([1]))
     }
 
+    // MARK: - Output events
+
+    /// 0, 1, 2… for as long as someone listens.
+    private static func counting(onEnd: @escaping @Sendable () -> Void = {}) -> AsyncStream<Float> {
+        AsyncStream { continuation in
+            let task = Task {
+                var value: Float = 0
+                while !Task.isCancelled {
+                    continuation.yield(value)
+                    value += 1
+                    try? await Task.sleep(for: .milliseconds(1))
+                }
+            }
+            continuation.onTermination = { _ in
+                task.cancel()
+                onEnd()
+            }
+        }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func outputEventsLastAsLongAsTheState() async throws {
+        let (ended, end) = AsyncStream<Void>.makeStream()
+        var effects = MediaPlayerEffects()
+        effects.progress = { Self.counting { end.yield() } }
+        var player = MediaPlayerState(MediaPlayerClient(effects: effects).start())
+        #expect(throws: MediaPlayerRefusal(event: .progress, state: .idle)) { _ = try player.progress() }
+
+        try await player.load(url: URL(fileURLWithPath: "/a"))
+        let (first, second) = (try player.progress(), try player.progress())
+        var values: [Float] = []
+        for await value in first {
+            values.append(value)
+            // Moving inside `Active` keeps the stream.
+            if value == 3 { try await player.bufferReady() }
+            if value == 6 { try await player.stop() }
+        }
+        #expect(values.prefix(7) == [0, 1, 2, 3, 4, 5, 6])
+        // Each listener has its own source, and both are told to stop.
+        #expect(await second.first { _ in true } == 0)
+        var sources = ended.makeAsyncIterator()
+        await sources.next()
+        await sources.next()
+    }
+
+    @Test(.timeLimit(.minutes(1))) func releasingTheMachineEndsItsOutputs() async throws {
+        var effects = MediaPlayerEffects()
+        effects.progress = { Self.counting() }
+        var player = MediaPlayerState(MediaPlayerClient(effects: effects).start())
+        try await player.load(url: URL(fileURLWithPath: "/a"))
+        let progress = try player.progress()
+        player = MediaPlayerState(MediaPlayerClient().start())
+        for await _ in progress {}
+    }
+
+    @Test(.timeLimit(.minutes(1))) func aFailedEventKeepsTheOutputs() async throws {
+        var effects = MediaPlayerEffects()
+        effects.progress = { Self.counting() }
+        effects.stop = { throw Offline() }
+        var player = MediaPlayerState(MediaPlayerClient(effects: effects).start())
+        try await player.load(url: URL(fileURLWithPath: "/a"))
+        var values = try player.progress().makeAsyncIterator()
+        await #expect(throws: Offline.self) { try await player.stop() }
+        for expected in 0..<20 { #expect(await values.next() == Float(expected)) }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func anOutputWithoutASourceEndsAtOnce() async throws {
+        let player = try await MediaPlayerClient().start().load(url: URL(fileURLWithPath: "/a"))
+        for await _ in player.progress() { Issue.record("There is no source") }
+    }
+
+    @Test(.timeLimit(.minutes(1))) func theElevatorShowsItsFloors() async throws {
+        var effects = ElevatorEffects()
+        effects.floorIndicator = { AsyncStream { for floor in 1...3 { $0.yield(floor) }; $0.finish() } }
+        let moving = try await ElevatorClient(effects: effects).start().callUp(floor: 3)
+        var floors: [Int] = []
+        for await floor in moving.floorIndicator() { floors.append(floor) }
+        #expect(floors == [1, 2, 3])
+    }
+
     @Test func namesThatSwiftReservesWork() async throws {
         let log = Log()
         var effects = PlaylistEffects()

@@ -27,6 +27,7 @@ extension SwiftSyntaxEmitter {
             }
         }
         for transition in file.transitionStmts { try checkSupport(of: transition) }
+        try checkOutputs(in: plan)
         try checkNames(in: plan)
         try checkOverloads(in: plan)
         var timers: [String: [TransitionStmt]] = [:]
@@ -42,6 +43,23 @@ extension SwiftSyntaxEmitter {
             // Each needs a guard, except the last.
             if timed.dropLast().contains(where: { $0.guard == nil || $0.guard == .else }) {
                 throw .unsupported("several 'after(…)' in '\(state)' without a guard to choose. Add guards, or keep one")
+            }
+        }
+    }
+
+    /// An output event becomes a method without parameters, so nothing else can have its name.
+    private func checkOutputs(in plan: EmitPlan) throws(SwiftSyntaxEmitterError) {
+        let labels = Set(plan.statesWithData.flatMap(\.params).map(\.label))
+        for (index, output) in plan.outputs.enumerated() {
+            let name = unescaped(output.name)
+            if plan.outputs[..<index].contains(where: { $0.name == output.name }) {
+                throw .unsupported("two output events named '\(name)' with different values. Rename one")
+            }
+            if plan.sentEvents.contains(where: { $0.name == output.name }) {
+                throw .unsupported("'\(name)' as an output event and as an event that is sent. Rename one")
+            }
+            if labels.contains(output.name) {
+                throw .unsupported("the output event '\(name)' and data with the same name. Rename one")
             }
         }
     }
@@ -109,8 +127,8 @@ extension SwiftSyntaxEmitter {
         switch transition.event {
         case .timer where isInPlace:
             throw .unsupported("'\(source) -*> after(…)'. Use '->' to a state")
-        case .event(let event) where transition.isOutputEvent:
-            throw .unsupported("output event '\(source) -*> \(event.name)'. Add an action ('/ name'), or remove it")
+        case .event(let event) where transition.isOutputEvent && transition.guard != nil:
+            throw .unsupported("a guard on the output event '\(source) -*> \(event.name)'. Decide in its effect")
         case .always where transition.isOutputEvent:
             throw .unsupported("'\(source) -*> always' without an action. Add one ('/ name'), or remove it")
         case .event, .always, .timer:

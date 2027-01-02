@@ -148,6 +148,7 @@ was and you can try again.
 | `[else]` | The branch taken when no other guard matched |
 | `/ track`, `@entry X / a`, `@exit X / b` | Actions, run once the transition has succeeded. `track` receives the values of the event |
 | `Active -*> seek(to: Double) / seek` | A `borrowing` method: runs the action, stays in the phase |
+| `Active -*> progress(pct: Float)` | Without an action, an output event: `for await pct in try player.progress()`. See [Listen to a machine](#listen-to-a-machine) |
 | `state(user: String) SignedIn { … }` | Every nested state has `user`, and can have data of its own |
 | `Red -> after(30s) -> Green` | `startTimer(onFire:)` and `toGreen()`; leaving `Red` or dropping the machine cancels the timer |
 | `Dimmed -> after(5s) [isPlaying] -> Reading` | `timerFired()` instead of `toReading()`: the guards choose, and it returns the combined state |
@@ -163,8 +164,24 @@ A transition runs its effect, then the `@exit` hooks, the actions and the `@entr
 rest runs. A typed machine was consumed, so it is gone; a combined state stays in its phase.
 
 The full syntax is in [`grammar.ebnf`](userstories/grammar.ebnf) and
-[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 23
+[`Language-Spec.md`](Sources/Urkel/Urkel.docc/Language-Spec.md). [`Examples/Showcase`](Examples/Showcase) has 26
 machines that CI generates, compiles and runs.
+
+### Listen to a machine
+
+`Active -*> progress(pct: Float)` says that the machine sends values while it is in `Active`. Your app says where they come from, and
+whoever wants them listens:
+
+```swift
+var effects = MediaPlayerEffects()
+effects.progress = { player.progressStream() }   // an AsyncStream<Float>
+
+for await pct in try state.progress() { show(pct) }
+```
+
+The loop ends when the machine leaves `Active` or is released, and goes on while it moves between the nested states. Each
+listener asks for a stream of its own. In another phase, `progress()` throws `MediaPlayerRefusal`. Without a source, the loop ends at once.
+Several values arrive as a tuple, and the source receives the context when the machine has one.
 
 ### Machines without effects
 
@@ -268,7 +285,7 @@ machine is in the same state and you can try again. Timers stay yours to start, 
 
 These are part of the language, and an error when you generate Swift, which says what to write instead:
 
-- **Output events** (`Watching -*> changed(file: URL)` with no action) and **`@parallel` regions**.
+- **`@parallel` regions**.
 - Dotted references to a child of a sub-machine, and history in a `@pure` machine.
 - `after(…)` with different durations in one state, and guards on `-*>`.
 - More than one level of nested states, and arguments in `=> Sub.init(…)`.
