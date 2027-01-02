@@ -162,7 +162,7 @@ struct MachineWriter {
         }
         if hasSubMachine {
             let sources = [""] + states.flatMap { [$0.path] + $0.children.map(\.path) }.map { ", \($0)" }
-            for _ in 0..<Int.random(in: 1...4, using: &random) {
+            for _ in 0..<Int.random(in: 0...4, using: &random) {
                 let target = random.chance(60) ? " -> \(random.pick(destinations).path)" : " -*>"
                 let action = target == " -*>" || random.chance(50) ? " / \(random.pick(actions))" : ""
                 let state = random.pick(["On", "Off", "init", "final", "*"])
@@ -174,6 +174,10 @@ struct MachineWriter {
         transitions += common.isEmpty ? ["S0 -> stop -> S1"] : common
         if !isPure, random.chance(8) { transitions.append("* -*> \(random.pick(outputs))") }
         text += ["@transitions"] + (transitions.shuffled(groupedBySource: &random) + reactions).map { "  \($0)" }
+        // An import that nothing uses is a Swift module, and there is none.
+        if !text.contains(where: { $0.contains("=> \(Self.subMachine)") || $0.contains("@on \(Self.subMachine)") }) {
+            text.removeAll { $0 == "@import \(Self.subMachine)" }
+        }
         let result = text.joined(separator: "\n") + "\n"
         guard random.chance(25) else { return result }
         return result.replacing(/[A-Za-z_][A-Za-z_0-9]*/) { word in

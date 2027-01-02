@@ -139,16 +139,32 @@ public struct UrkelValidator: Sendable {
 
         // 5. Fork import check
         let importedNames = Set(file.imports.map(\.name))
-        for t in transitionStmts {
-            if let fork = t.fork {
-                if !importedNames.contains(fork.machine) {
-                    diagnostics.append(Diagnostic(
-                        severity: .error,
-                        code: .undeclaredImportInFork,
-                        message: "Fork references '\(fork.machine)' which is not declared with @import"
-                    ))
-                }
+        func checkForks(_ transitions: [TransitionStmt]) {
+            for t in transitions {
+                guard let fork = t.fork, !importedNames.contains(fork.machine) else { continue }
+                diagnostics.append(Diagnostic(
+                    severity: .error,
+                    code: .undeclaredImportInFork,
+                    message: "Fork references '\(fork.machine)' which is not declared with @import"
+                ))
             }
+        }
+        checkForks(transitionStmts)
+        for case .compound(let compound) in file.states { checkForks(compound.innerTransitions) }
+
+        // What an `@on` listens to. Otherwise, it would become a method that nothing calls.
+        for reaction in file.reactiveStmts {
+            let message: String
+            switch reaction.source.target {
+            case .machine(let name):
+                guard !importedNames.contains(name), !file.parallels.contains(where: { $0.name == name }) else { continue }
+                message = "'@on \(name)::…' needs a sub-machine or a '@parallel' named '\(name)'. Add '@import \(name)'"
+            case .region(let parallel, let region):
+                let isDeclared = file.parallels.contains { $0.name == parallel && $0.regions.contains { $0.name == region } }
+                guard !isDeclared else { continue }
+                message = "'@on \(parallel).\(region)::…' needs a '@parallel \(parallel)' with a region named '\(region)'"
+            }
+            diagnostics.append(Diagnostic(severity: .error, code: .undeclaredReactionTarget, message: message))
         }
 
         // 6. Unreachable states (BFS from init)
@@ -244,7 +260,9 @@ public struct UrkelValidator: Sendable {
         }
         if !file.hasSnapshot { report("'@observable' shows the machine's snapshot. Add '@snapshot'") }
 
-        var machines = file.transitionStmts.compactMap { $0.fork?.machine }
+        var transitions = file.transitionStmts
+        for case .compound(let compound) in file.states { transitions += compound.innerTransitions }
+        var machines = transitions.compactMap { $0.fork?.machine }
         for case .machine(let name) in file.reactiveStmts.map(\.source.target) { machines.append(name) }
         if let machine = machines.first {
             report("A snapshot can't hold the sub-machine '\(machine)'. Remove '@snapshot', or the sub-machine")
@@ -252,8 +270,6 @@ public struct UrkelValidator: Sendable {
 
         // The names that the modifiers add next to the events.
         let reserved = ["snapshot"] + (file.isObservable ? ["isBusy"] : [])
-        var transitions = file.transitionStmts
-        for case .compound(let compound) in file.states { transitions += compound.innerTransitions }
         for name in reserved where transitions.contains(where: { $0.event.summary == name }) {
             report("The event '\(name)' has the name of a generated property. Rename it")
         }

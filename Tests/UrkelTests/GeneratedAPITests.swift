@@ -456,7 +456,8 @@ struct GeneratedAPITests {
             ("@on Sub::Ready, Active.Paused -> Nope", "", "Unresolved state reference: Nope"),
         ])
     func unknownNestedState(transition: String, inner: String, message: String) throws {
-        let file = try UrkelParser.parse(Self.nested(transition, inner: inner))
+        let source = Self.nested(transition, inner: inner).replacingOccurrences(of: "@states", with: "@import Sub\n@states")
+        let file = try UrkelParser.parse(source)
         let errors = UrkelValidator.validate(file).filter { $0.severity == .error }
         #expect(errors.map(\.code) == [.undefinedStateReference])
         #expect(errors.first?.message.contains(message) == true, "\(errors)")

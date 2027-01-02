@@ -37,6 +37,8 @@ public enum DiagnosticCode: String, Sendable, Equatable {
     case elseGuardNotLast
     case duplicateGuardBranch
     case undeclaredImportInFork
+    /// An `@on` names a sub-machine or a region that the file doesn't declare.
+    case undeclaredReactionTarget
     /// A `->` transition that names no destination.
     case missingDestination
     case determinismViolation

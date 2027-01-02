@@ -221,7 +221,7 @@ extension SwiftSyntaxEmitter {
             self.entryActions = entryActions
             self.exitActions = exitActions
 
-            let forkMachines = Set(transitionStmts.compactMap { $0.fork?.machine })
+            let forkMachines = Set(allTransitions.compactMap { $0.fork?.machine })
             let reactiveMachines = Set(reactiveStmts.compactMap { r -> String? in
                 if case .machine(let n) = r.source.target { return n }
                 return nil

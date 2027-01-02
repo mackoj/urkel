@@ -191,6 +191,81 @@ struct FuzzingTests {
         #expect(machine.contains("public borrowing func onScannerReady() async"))
     }
 
+    @Test("A sub-machine started inside a nested state is the same as one started outside the braces")
+    func aForkInANestedState() throws {
+        func machine(inner: String, outer: String) throws -> EmittedFiles {
+            try emit("""
+                machine Radio
+                @import Scanner
+                @states
+                  init Off
+                  state On {
+                    init Idle
+                    state Scanning
+                    \(inner)
+                  }
+                @transitions
+                  Off -> turnOn -> On
+                  \(outer)
+                """)
+        }
+        let inside = try machine(inner: "Idle -> scan -> Scanning => Scanner.init", outer: "")
+        let outside = try machine(inner: "", outer: "On.Idle -> scan -> Scanning => Scanner.init")
+        #expect(inside.stateMachine == outside.stateMachine)
+        #expect(inside.client == outside.client)
+        #expect(!inside.stateMachine.contains("import Scanner"))
+        #expect(throws: SwiftSyntaxEmitterError.self) { try machine(inner: "Idle -> scan -> Scanning => Scanner.init(band: band)", outer: "") }
+    }
+
+    @Test("A sub-machine or region that nothing declares is an error", arguments: [
+        ("  Off -> go -> On\n  @on Scaner::Ready -> Off", "'@on Scaner::…'"),
+        ("  Off -> go -> On\n  @on Scaner::done -> Off", "'@on Scaner::…'"),
+        ("  Off -> go -> On\n  @on Work.Scan::Ready -> Off", "'@on Work.Scan::…'"),
+        ("  Off -> go -> On => Scaner.init", "'Scaner' which is not declared"),
+    ])
+    func undeclaredMachines(transitions: String, message: String) throws {
+        let file = try UrkelParser.parse(
+            "machine Radio\n@import Scanner\n@states\n  init Off\n  state On\n@transitions\n\(transitions)\n")
+        let errors = UrkelValidator.validate(file).filter { $0.severity == .error }
+        #expect(errors.count == 1 && errors[0].message.contains(message), "\(errors)")
+    }
+
+    @Test("A sub-machine that nothing declares is an error inside a nested state, and a declared region is fine")
+    func declaredMachines() throws {
+        let nested = try UrkelParser.parse("""
+            machine Radio
+            @states
+              init Off
+              state On {
+                init Idle
+                state Scanning
+                Idle -> scan -> Scanning => Scanner.init
+              }
+            @transitions
+              Off -> turnOn -> On
+            """)
+        #expect(UrkelValidator.validate(nested).map(\.code) == [.undeclaredImportInFork])
+        let parallel = try UrkelParser.parse("""
+            machine Job
+            @parallel Work
+              region Scan
+                @states
+                  init Waiting
+                  final Scanned
+                @transitions
+                  Waiting -> scan -> Scanned
+            @states
+              init Idle
+              state Work
+              final Done
+            @transitions
+              Idle -> start -> Work
+              @on Work::done -> Done
+              @on Work.Scan::Scanned -> Done
+            """)
+        #expect(UrkelValidator.validate(parallel).filter { $0.severity == .error }.isEmpty)
+    }
+
     @Test("Names that Swift reserves are escaped, and only where it needs them")
     func keywords() throws {
         let files = try emit("""

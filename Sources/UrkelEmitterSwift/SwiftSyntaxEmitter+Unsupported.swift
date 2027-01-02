@@ -10,7 +10,8 @@ extension SwiftSyntaxEmitter {
         if plan.isPure, let compound = plan.historyStates.first {
             throw .unsupported("'\(compound.name).History' in a @pure machine. Keep the state to come back to in an event")
         }
-        for transition in file.transitionStmts where transition.fork?.bindings.isEmpty == false {
+        let transitions = file.transitionStmts + plan.compoundStates.flatMap(\.innerTransitions)
+        for transition in transitions where transition.fork?.bindings.isEmpty == false {
             let machine = transition.fork?.machine ?? ""
             throw .unsupported(
                 "the arguments of '=> \(machine).init(…)'. Write '=> \(machine).init' and pass them in make\(typeName(from: machine))")
