@@ -38,6 +38,7 @@ Found by the new fuzzer, `Fuzz/` (see `docs/fuzzing.md`):
 - Names that Swift can't tell apart are an error that says so: an event without values and the data of its state, two events of a
   state that need the same values, data named `self`, and a state named `Type` in a `@pure` machine.
 - A type that isn't Swift is named in the error.
+- A NUL character, invisible in most editors, is an error with its line. In a documentation comment, it reached the Swift.
 
 ## 0.6.0
 

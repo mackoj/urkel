@@ -44,6 +44,11 @@ public struct UrkelParser: Sendable {
     /// - Throws: `UrkelParseError` only (typed throws, SE-0413).
     public func parse(source: String, machineNameFallback: String? = nil) throws(UrkelParseError) -> UrkelFile {
         let normalized = source.replacingOccurrences(of: "\r\n", with: "\n")
+        // Swift refuses it, even in the comments that the generated code repeats.
+        if let nul = normalized.utf8.firstIndex(of: 0) {
+            let line = normalized.utf8[..<nul].count { $0 == UInt8(ascii: "\n") } + 1
+            throw UrkelParseError(message: "Unexpected NUL character, which most editors don't show", line: line)
+        }
         var input = normalized[...]
         do {
             return try FileParser(machineNameFallback: machineNameFallback).parse(&input)

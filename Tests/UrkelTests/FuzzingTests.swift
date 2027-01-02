@@ -100,6 +100,7 @@ struct FuzzingTests {
         ("machine /\n@states\n  init Idle", 1, "Expected the machine's name"),
         ("machine Transfer\n@states\n  init Idle\n  stat Sending", 4, "Expected a state"),
         ("machine Transfer\n@states\n  init Idle\n@enrty Idle / log", 4, "Expected a state"),
+        ("machine Transfer\n@states\n  init Idle # a\0b", 3, "Unexpected NUL character"),
         ("machine Transfer\n@states\n  init 1", 3, "Expected state name"),
         ("machine Transfer\n@states\n  init Idle Sending", 3, "Unexpected 'Sending'"),
         ("machine Transfer\n@states\n  init Idle\n  state Sending @histroy", 4, "Unexpected '@histroy'"),
